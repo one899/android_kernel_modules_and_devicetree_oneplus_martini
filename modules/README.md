@@ -20,4 +20,4 @@ export TOOLCHAIN_ROOT=/path/to/clang-19/toolchain
 
 The output directory receives `martini_chg_v2.ko`, `martini_ssc.ko`, and `martini-ssc-module.zip`. The build script does not install modules or write to device partitions.
 
-The source snapshot does not include generated `.ko` binaries. The initial module build passed against `6.18.32-android17-0-martini`. Its SHA-256 digests are recorded in `sensors/module.prop` for build provenance.
+The `prebuilt/6.18.32-android17-0-martini/` directory contains the modules and sensor ZIP compiled against the matching local kernel output tree. `BUILD.txt` records build provenance, and `SHA256SUMS` covers every artifact. Runtime installation is not claimed.

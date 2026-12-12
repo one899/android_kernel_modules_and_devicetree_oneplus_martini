@@ -1,0 +1,6 @@
+Kernel release: 6.18.32-android17-0-martini
+Kernel config SHA-256: d65d996c6fd97d1f6dd6db6bc12c6895075130b356b4d93ba95d3d21d921a14c
+r341 boot image SHA-256: c2d6d4e3e8fd47d0f73aaf35cf282bb5386bde87e207445c63d3742176313ffe
+Compiler/linker: Clang/LLD 19 with LLVM=1 and LLVM_IAS=1
+The charger and SSC modules compiled against the matching configured kernel output.
+This record does not claim installation or runtime validation on the phone.

@@ -10,7 +10,7 @@ The repository tracks out-of-tree modules and board device-tree sources separate
 - `modules/sensors/` contains the SSC sensor power and timer compatibility module source, service installer, and packaging script.
 - `device-tree/` contains the authored Martini board DTS, vendor DTS fragments, binding headers, and build notes.
 
-The initial source publication was built locally against the `6.18.32-android17-0-martini` kernel output tree. The matching module build completed for both modules. Its output hashes are recorded in `modules/sensors/module.prop`. Release-specific binaries remain generated build artifacts.
+The initial source publication was built locally against the `6.18.32-android17-0-martini` kernel output tree. The matching module build completed for both modules. Its output hashes are recorded in `modules/sensors/module.prop`. The initial matching module outputs are published under `modules/prebuilt/6.18.32-android17-0-martini/` with build provenance and SHA-256 digests. Runtime installation is not implied.
 
 ## Building modules
 
