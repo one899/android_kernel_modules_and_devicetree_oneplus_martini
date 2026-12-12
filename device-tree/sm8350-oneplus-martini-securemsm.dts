@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+#include "sm8350-oneplus-martini.dts"
+
+#ifdef MARTINI_SHARED_RECOVERY
+#include "sm8350-oneplus-martini-soc.dtsi"
+#include "sm8350-oneplus-martini-display.dtsi"
+#ifdef MARTINI_KGSL
+#include "sm8350-oneplus-martini-kgsl.dtsi"
+#endif
+#include "sm8350-oneplus-martini-peripherals.dtsi"
+#include "sm8350-oneplus-martini-audio-routing.dtsi"
+#include "sm8350-oneplus-martini-fingerprint.dtsi"
+#include "sm8350-oneplus-martini-usb.dtsi"
+#include "sm8350-oneplus-martini-camera-power.dtsi"
+
+/ {
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&martini_volume_down>;
+
+		key-volume-down {
+			label = "Volume Down";
+			gpios = <&pm8350_gpios 6 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEDOWN>;
+			debounce-interval = <15>;
+			wakeup-source;
+			linux,can-disable;
+		};
+	};
+};
+
+&pm8350_gpios {
+	martini_volume_down: vol-down-default-state {
+		pins = "gpio6";
+		function = "normal";
+		input-enable;
+		bias-pull-up;
+		power-source = <1>;
+	};
+};
+
+&pon_pwrkey {
+	status = "okay";
+};
+
+&pon_resin {
+	linux,code = <KEY_VOLUMEUP>;
+	status = "okay";
+};
+
+/* Use the stock RAM reservation to retain the previous kernel console. */
+&martini_ramoops {
+	compatible = "ramoops";
+	record-size = <0x40000>;
+	console-size = <0x40000>;
+	ftrace-size = <0x200000>;
+	pmsg-size = <0x200000>;
+	ecc-size = <0>;
+};
+#endif
+
+&reserved_memory {
+	user_contig_mem: user_contig_region {
+		compatible = "shared-dma-pool";
+		alloc-ranges = <0 0 0 0xffffffff>;
+		reusable;
+		alignment = <0 0x00400000>;
+		size = <0 0x01000000>;
+	};
+
+	qseecom_mem: qseecom_region {
+		compatible = "shared-dma-pool";
+		alloc-ranges = <0 0 0 0xffffffff>;
+		reusable;
+		alignment = <0 0x00400000>;
+		size = <0 0x01400000>;
+	};
+
+	qseecom_ta_mem: qseecom_ta_region {
+		compatible = "shared-dma-pool";
+		alloc-ranges = <0 0 0 0xffffffff>;
+		reusable;
+		alignment = <0 0x00400000>;
+		size = <0 0x01000000>;
+	};
+};
+
+/ {
+	firmware {
+		qseecom {
+			compatible = "qcom,qseecom";
+			memory-region = <&qseecom_mem>;
+			qseecom_mem = <&qseecom_mem>;
+			qseecom_ta_mem = <&qseecom_ta_mem>;
+			user_contig_mem = <&user_contig_mem>;
+			qcom,hlos-num-ce-hw-instances = <1>;
+			qcom,hlos-ce-hw-instance = <0>;
+			qcom,qsee-ce-hw-instance = <0>;
+			qcom,disk-encrypt-pipe-pair = <2>;
+			qcom,no-clock-support;
+			qcom,appsbl-qseecom-support;
+			qcom,commonlib64-loaded-by-uefi;
+			qcom,qsee-reentrancy-support = <2>;
+		};
+	};
+};

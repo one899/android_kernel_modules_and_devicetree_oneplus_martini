@@ -1,0 +1,481 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Martini board wiring: OnePlusOSS Android 14 lahaina/martini-common DTS.
+ * Board firmware lives in its own namespace; no GT calibration or PA params.
+ */
+#include <dt-bindings/reset/qcom,sm8350-lpass-audio.h>
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
+#include <dt-bindings/leds/common.h>
+#include "sm8350-oneplus-martini-nfc.dtsi"
+#include "sm8350-oneplus-martini-haptics.dtsi"
+/ {
+	/* Martini's own PA NTCs, managed by the stock PMK8350 ADC7. */
+	martini_pa5_therm: thermal-sensor-pa5 {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&pmk8350_vadc PMK8350_ADC7_AMUX_THM4_100K_PU>;
+		io-channel-names = "sensor-channel";
+	};
+
+	martini_pa6_therm: thermal-sensor-pa6 {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&pmk8350_vadc PM8350B_ADC7_GPIO1_100K_PU>;
+		io-channel-names = "sensor-channel";
+	};
+
+	thermal-zones {
+		pa5-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+			thermal-sensors = <&martini_pa5_therm>;
+		};
+
+		pa6-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <0>;
+			thermal-sensors = <&martini_pa6_therm>;
+		};
+	};
+
+	/* Stock martini: 4500 mAh cell-equivalent, vbatt_num=2 (series). */
+	martini_battery: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <2250000>;
+	};
+	aliases { serial1 = &uart18; };
+	pmic-glink {
+		compatible = "qcom,sm8350-pmic-glink", "qcom,pmic-glink";
+		power-supplies = <&pm8350b_charger>;
+		monitored-battery = <&martini_battery>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		connector@0 {
+			compatible = "usb-c-connector";
+			reg = <0>;
+			power-role = "dual";
+			data-role = "dual";
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+				port@0 {
+					reg = <0>;
+					martini_usb_hs: endpoint {
+						remote-endpoint = <&martini_dwc3_hs>;
+					};
+				};
+				port@1 {
+					reg = <1>;
+					martini_usb_ss: endpoint {
+						remote-endpoint = <&usb_1_qmpphy_out>;
+					};
+				};
+			};
+		};
+	};
+	mic1: mic1 { compatible = "dmic-codec"; #sound-dai-cells = <0>; sound-name-prefix = "Digital Mic1"; };
+	mic3: mic3 { compatible = "dmic-codec"; #sound-dai-cells = <0>; sound-name-prefix = "Digital Mic3"; };
+	qca6490-pwrseq {
+		compatible = "qcom,qca6490-pwrseq";
+		pinctrl-names = "wlan_en_active", "wlan_en_sleep";
+		pinctrl-0 = <&wlan_en_active>;
+		pinctrl-1 = <&wlan_en_sleep>;
+		bt-enable-gpios = <&tlmm 65 GPIO_ACTIVE_HIGH>;
+		wlan-enable-gpios = <&tlmm 64 GPIO_ACTIVE_HIGH>;
+		swctrl-gpios = <&tlmm 153 GPIO_ACTIVE_HIGH>;
+
+		vdd-wlan-aon-supply = <&pmr735a_s2>;
+		qcom,vdd-wlan-aon-config = <950000 952000 0 0 1>;
+		vdd-wlan-dig-supply = <&pm8350_s11>;
+		qcom,vdd-wlan-dig-config = <950000 952000 0 0 1>;
+		vdd-wlan-io-supply = <&pm8350_s10>;
+		qcom,vdd-wlan-io-config = <1800000 1800000 0 0 1>;
+		vdd-wlan-rfa1-supply = <&pm8350c_s1>;
+		qcom,vdd-wlan-rfa1-config = <1880000 1880000 0 0 1>;
+		vdd-wlan-rfa2-supply = <&pm8350_s12>;
+		qcom,vdd-wlan-rfa2-config = <1350000 1350000 0 0 1>;
+		wlan-ant-switch-supply = <&pmr735a_l7>;
+		qcom,wlan-ant-switch-config = <2800000 2800000 0 0 0>;
+
+		bt-vdd-aon-supply = <&pm8350_s11>;
+		qcom,bt-vdd-aon-config = <950000 950000 0 0>;
+		bt-vdd-dig-supply = <&pm8350_s11>;
+		qcom,bt-vdd-dig-config = <950000 950000 0 0>;
+		bt-vdd-rfa1-supply = <&pm8350c_s1>;
+		qcom,bt-vdd-rfa1-config = <1880000 1880000 0 1>;
+		bt-vdd-rfa2-supply = <&pm8350_s12>;
+		qcom,bt-vdd-rfa2-config = <1350000 1350000 0 1>;
+		bt-vdd-asd-supply = <&pmr735a_l7>;
+		qcom,bt-vdd-asd-config = <2800000 2800000 0 1>;
+	};
+	wcd938x: audio-codec {
+		compatible = "qcom,wcd9385-codec";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&wcd938x_reset_default>;
+
+		reset-gpios = <&tlmm 88 GPIO_ACTIVE_LOW>;
+
+		vdd-buck-supply = <&pm8350_s10>;
+		vdd-rxtx-supply = <&pm8350_s10>;
+		vdd-io-supply = <&pm8350_s10>;
+		vdd-mic-bias-supply = <&pm8350c_bob>;
+		qcom,vdd-mic-bias-microvolt = <3296000>;
+
+		qcom,micbias1-microvolt = <1800000>;
+		qcom,micbias2-microvolt = <2700000>;
+		qcom,micbias3-microvolt = <1800000>;
+		qcom,micbias4-microvolt = <1800000>;
+		qcom,mbhc-headphone-vthreshold-microvolt = <75000>;
+		qcom,mbhc-headset-vthreshold-microvolt = <2550000>;
+		qcom,rx-device = <&wcd_rx>;
+		qcom,tx-device = <&wcd_tx>;
+
+		#sound-dai-cells = <1>;
+
+		status = "okay";
+	};
+	sound: sound {
+		compatible = "oneplus,martini-sndcard";
+		model = "OnePlus-9RT";
+		aux-devs = <&vamacro &mic1 &mic3>;
+		audio-routing =
+			"TX DMIC1", "Digital Mic1 DMic",
+			"Digital Mic1 DMic", "MIC BIAS1",
+			"TX DMIC3", "Digital Mic3 DMic",
+			"Digital Mic3 DMic", "MIC BIAS3",
+			"IN1_HPHL", "HPHL_OUT",
+			"IN2_HPHR", "HPHR_OUT",
+			"AMIC1", "MIC BIAS1",
+			"AMIC2", "MIC BIAS2",
+			"AMIC3", "MIC BIAS3",
+			"AMIC4", "MIC BIAS3",
+			"AMIC5", "MIC BIAS4",
+			"TX SWR_INPUT", "ADC1_OUTPUT",
+			"TX SWR_INPUT", "ADC2_OUTPUT",
+			"TX SWR_INPUT", "ADC3_OUTPUT",
+			"TX SWR_INPUT", "ADC4_OUTPUT";
+		status = "okay";
+
+		mm1-dai-link {
+			link-name = "MultiMedia1";
+
+			cpu {
+				sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
+			};
+		};
+
+		wcd-playback-dai-link {
+			link-name = "WCD Playback";
+
+			cpu {
+				sound-dai = <&q6afedai RX_CODEC_DMA_RX_0>;
+			};
+
+			codec {
+				sound-dai = <&wcd938x 0>, <&swr1 0>, <&rxmacro 0>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+		};
+
+		wcd-capture-dai-link {
+			link-name = "WCD Capture";
+
+			cpu {
+				sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
+			};
+
+			codec {
+				sound-dai = <&wcd938x 1>, <&swr2 0>, <&txmacro 0>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+		};
+	};
+};
+
+&apps_rsc {
+	regulators-0 {
+		pm8350_s10: smps10 { regulator-name = "pm8350_s10"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; };
+		pm8350_s11: smps11 { regulator-name = "pm8350_s11"; regulator-min-microvolt = <752000>; regulator-max-microvolt = <1012000>; qcom,firmware-voltage-votes; };
+		pm8350_s12: smps12 { regulator-name = "pm8350_s12"; regulator-min-microvolt = <1224000>; regulator-max-microvolt = <1360000>; qcom,firmware-voltage-votes; };
+	};
+	regulators-1 {
+		pm8350c_s1: smps1 { regulator-name = "pm8350c_s1"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1952000>; qcom,firmware-voltage-votes; };
+		pm8350c_bob: bob { regulator-name = "pm8350c_bob"; regulator-min-microvolt = <3008000>; regulator-max-microvolt = <3960000>; qcom,firmware-voltage-votes; };
+	};
+	regulators-2 {
+		compatible = "qcom,pmr735a-rpmh-regulators"; qcom,pmic-id = "e";
+		pmr735a_s2: smps2 { regulator-name = "pmr735a_s2"; regulator-min-microvolt = <500000>; regulator-max-microvolt = <976000>; };
+		pmr735a_l7: ldo7 { regulator-name = "pmr735a_l7"; regulator-min-microvolt = <2800000>; regulator-max-microvolt = <2800000>; };
+	};
+};
+&pm8350b_charger { status = "okay"; };
+
+/* Stock switch masks 0x1/0x2 address two independent flash channels. */
+&pm8350c_flash {
+	status = "okay";
+
+	led-0 {
+		function = LED_FUNCTION_FLASH;
+		function-enumerator = <0>;
+		led-sources = <1>;
+		led-max-microamp = <500000>;
+		flash-max-microamp = <1500000>;
+		flash-max-timeout-us = <1280000>;
+	};
+
+	led-1 {
+		function = LED_FUNCTION_FLASH;
+		function-enumerator = <1>;
+		led-sources = <2>;
+		led-max-microamp = <500000>;
+		flash-max-microamp = <1500000>;
+		flash-max-timeout-us = <1280000>;
+	};
+};
+
+&pmk8350_vadc {
+	pinctrl-names = "default";
+	pinctrl-0 = <&martini_pa5_therm_default &martini_pa6_therm_default>;
+
+	channel@47 {
+		reg = <PMK8350_ADC7_AMUX_THM4_100K_PU>;
+		label = "pmk8350_pa_therm5";
+		qcom,pre-scaling = <1 1>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+	};
+
+	channel@34a {
+		reg = <PM8350B_ADC7_GPIO1_100K_PU>;
+		label = "pm8350b_pa_therm6";
+		qcom,pre-scaling = <1 1>;
+		qcom,ratiometric;
+		qcom,hw-settle-time = <200>;
+	};
+};
+
+&pmk8350_gpios {
+	martini_pa5_therm_default: pa5-therm-default-state {
+		pins = "gpio3";
+		function = "normal";
+		bias-high-impedance;
+	};
+};
+
+&pm8350b_gpios {
+	martini_pa6_therm_default: pa6-therm-default-state {
+		pins = "gpio1";
+		function = "normal";
+		bias-high-impedance;
+	};
+};
+&adsp { firmware-name = "qcom/oneplus/martini/adsp.mdt"; status = "okay"; };
+&cdsp { firmware-name = "qcom/oneplus/martini/cdsp.mdt"; status = "okay"; };
+&slpi { firmware-name = "qcom/oneplus/martini/slpi.mdt"; status = "okay"; };
+/* Firmware was extracted from this board's stock vendor/modem images. */
+&mpss { firmware-name = "qcom/oneplus/martini/modem.mdt"; status = "okay"; };
+/* Stock ipa_fws is PAS 15 in the 40 KiB GSI reservation, not IPA's 64 KiB. */
+&ipa {
+	firmware-name = "qcom/oneplus/martini/ipa_fws.mdt";
+	memory-region = <&pil_ipa_gsi_mem>;
+	status = "okay";
+};
+&iris { firmware-name = "qcom/oneplus/martini/vpu20_4v.mbn"; status = "okay"; };
+&qupv3_id_2 { status = "okay"; };
+&uart18 {
+	pinctrl-0 = <&bt_uart18_default>;
+	status = "okay";
+	bluetooth { compatible = "qcom,qca6490-bt"; vddaon-supply = <&pm8350_s11>; };
+};
+&pcie0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pcie0_default>;
+	/delete-property/ phys;
+	/delete-property/ phy-names;
+	/delete-property/ perst-gpios;
+	wake-gpios = <&tlmm 96 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+
+	pcie@0 {
+		phys = <&pcie0_phy>;
+		reset-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+
+		wifi@0 {
+			compatible = "pci17cb,1103", "qcom,qca6490";
+			reg = <0x10000 0x0 0x0 0x0 0x0>;
+			vddaon-supply = <&pmr735a_s2>;
+		};
+	};
+};
+
+&pcie0_phy {
+	vdda-phy-supply = <&pm8350_l5>;
+	vdda-pll-supply = <&pm8350_l6>;
+	status = "okay";
+};
+
+&tlmm {
+	wlan_en_active: wlan-en-active-state {
+		pins = "gpio64";
+		function = "gpio";
+		drive-strength = <16>;
+		bias-pull-up;
+		output-high;
+	};
+
+	wlan_en_sleep: wlan-en-sleep-state {
+		pins = "gpio64";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
+	};
+
+	pcie0_default: pcie0-default-state {
+		perst-pins {
+			pins = "gpio94";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+
+		clkreq-pins {
+			pins = "gpio95";
+			function = "pcie0_clkreqn";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+
+		wake-pins {
+			pins = "gpio96";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	bt_uart18_default: bt-uart18-default-state {
+		cts-rx-pins {
+			pins = "gpio68", "gpio71";
+			function = "qup18";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		rts-pins {
+			pins = "gpio69";
+			function = "qup18";
+			drive-strength = <2>;
+			bias-pull-down;
+		};
+
+		tx-pins {
+			pins = "gpio70";
+			function = "qup18";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+
+	wcd938x_reset_default: wcd938x-reset-default-state { pins = "gpio88"; function = "gpio"; drive-strength = <16>; output-high; };
+};
+&lpass_tlmm {
+	rx_swr_default: rx-swr-default-state {
+		clk-pins {
+			pins = "gpio3";
+			function = "swr_rx_clk";
+			drive-strength = <2>;
+			slew-rate = <1>;
+			bias-disable;
+		};
+
+		data-pins {
+			pins = "gpio4", "gpio5";
+			function = "swr_rx_data";
+			drive-strength = <2>;
+			slew-rate = <1>;
+			bias-bus-hold;
+		};
+	};
+
+	tx_swr_default: tx-swr-default-state {
+		clk-pins {
+			pins = "gpio0";
+			function = "swr_tx_clk";
+			drive-strength = <4>;
+			slew-rate = <1>;
+			bias-disable;
+		};
+
+		data-pins {
+			pins = "gpio1", "gpio2", "gpio14";
+			function = "swr_tx_data";
+			drive-strength = <4>;
+			slew-rate = <1>;
+			bias-bus-hold;
+		};
+	};
+
+	dmic01_default: dmic01-default-state {
+		clk-pins { pins = "gpio6"; function = "dmic1_clk"; drive-strength = <8>; bias-disable; };
+		data-pins { pins = "gpio7"; function = "dmic1_data"; drive-strength = <8>; input-enable; bias-disable; };
+	};
+	dmic23_default: dmic23-default-state {
+		clk-pins { pins = "gpio8"; function = "dmic2_clk"; drive-strength = <8>; bias-disable; };
+		data-pins { pins = "gpio9"; function = "dmic2_data"; drive-strength = <8>; input-enable; bias-disable; };
+	};
+};
+
+&lpass_audio_reset { status = "okay"; };
+&rx_gfm { status = "okay"; };
+&rxmacro { pinctrl-names = "default"; pinctrl-0 = <&rx_swr_default>; status = "okay"; };
+&txmacro { pinctrl-names = "default"; pinctrl-0 = <&tx_swr_default &dmic01_default &dmic23_default>; status = "okay"; };
+&vamacro { qcom,dmic-sample-rate = <600000>; status = "okay"; };
+&swr1 {
+	resets = <&lpass_audio_reset LPASS_AUDIO_SWR_RX_CGCR>; reset-names = "swr_audio_cgcr"; status = "okay";
+	wcd_rx: codec@0,4 { compatible = "sdw20217010d00"; reg = <0 4>; qcom,rx-port-mapping = <1 2 3 4 5>; };
+};
+&swr2 {
+	resets = <&lpass_audio_reset LPASS_AUDIO_SWR_TX_CGCR>; reset-names = "swr_audio_cgcr"; status = "okay";
+	wcd_tx: codec@0,3 { compatible = "sdw20217010d00"; reg = <0 3>; qcom,tx-port-mapping = <2 3 4 5>; };
+};
+/* The stock NXP containers are installed, but speaker DAI activation awaits
+ * verification of Martini's protected RX/TX DSP parameters and calibration.
+ * Never send Cupid-specific protection parameters to these amplifiers.
+ */
+&i2c19 {
+	clock-frequency = <400000>;
+	status = "disabled";
+
+	/* Individually verified: GPIO42 resets 0x34, GPIO15 resets 0x35. */
+	speaker_amp0: amplifier@34 {
+		compatible = "nxp,tfa9874";
+		reg = <0x34>;
+		#sound-dai-cells = <0>;
+		vdd-supply = <&pm8350_s10>;
+		reset-gpios = <&tlmm 42 GPIO_ACTIVE_HIGH>;
+		firmware-name = "nxp/oneplus/martini/tfa98xx.cnt";
+		nxp,audio-channel = <0>;
+		nxp,speaker-impedance-range-milliohms = <5000 8000>;
+		sound-name-prefix = "Speaker 0";
+	};
+
+	speaker_amp1: amplifier@35 {
+		compatible = "nxp,tfa9874";
+		reg = <0x35>;
+		#sound-dai-cells = <0>;
+		vdd-supply = <&pm8350_s10>;
+		reset-gpios = <&tlmm 15 GPIO_ACTIVE_HIGH>;
+		firmware-name = "nxp/oneplus/martini/tfa98xx.cnt";
+		nxp,audio-channel = <1>;
+		nxp,speaker-impedance-range-milliohms = <5000 8000>;
+		sound-name-prefix = "Speaker 1";
+	};
+};

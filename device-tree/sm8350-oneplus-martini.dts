@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+
+#include "sm8350.dtsi"
+#include "pm8350.dtsi"
+#include "pm8350b.dtsi"
+#include "pm8350c.dtsi"
+#include "pmk8350.dtsi"
+#include "pmr735a.dtsi"
+
+/ {
+	model = "OnePlus 9RT (martini, 20820, Lahaina v2.1)";
+	compatible = "oneplus,martini", "qcom,sm8350";
+
+	/* Stock bootloader selectors: f42 base 0 + f08 entry 0, PCB 12–34. */
+	qcom,msm-id = <0x19f 0x20001>, <0x1c8 0x20001>, <0x1f5 0x20001>;
+	qcom,board-id = <0x20108 0>;
+	oplus,dtsi_no = <20820>;
+	oplus,pcb_range = <12 34>;
+};
+
+&apps_rsc {
+	regulators-0 {
+		compatible = "qcom,pm8350-rpmh-regulators";
+		qcom,pmic-id = "b";
+
+		/* Stock UFS separately votes smpb12 as the VCCQ parent. */
+		vdd-l6-l9-l10-supply = <&vreg_s12b>;
+
+		vreg_s12b: smps12 {
+			regulator-name = "pm8350_s12";
+			/* Keep the stock initial value as a fixed constraint for bring-up. */
+			regulator-min-microvolt = <1256000>;
+			regulator-max-microvolt = <1256000>;
+		};
+
+		vreg_l2b: ldo2 {
+			regulator-name = "pm8350_l2";
+			regulator-min-microvolt = <3072000>;
+			regulator-max-microvolt = <3072000>;
+		};
+
+		pm8350_l5: vreg_l5b: ldo5 {
+			regulator-name = "pm8350_l5";
+			regulator-min-microvolt = <880000>;
+			regulator-max-microvolt = <888000>;
+			/* Shared by UFS PHY and USB2; UFS marks it always-on in stock. */
+			regulator-always-on;
+			regulator-allow-set-load;
+		};
+
+		pm8350_l6: vreg_l6b: ldo6 {
+			regulator-name = "pm8350_l6";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1208000>;
+			regulator-allow-set-load;
+		};
+
+		vreg_l7b: ldo7 {
+			regulator-name = "pm8350_l7";
+			/* Use the stock UFS consumer range for this dedicated rail. */
+			regulator-min-microvolt = <2504000>;
+			regulator-max-microvolt = <2950000>;
+			regulator-allow-set-load;
+		};
+
+		vreg_l9b: ldo9 {
+			regulator-name = "pm8350_l9";
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-allow-set-load;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,pm8350c-rpmh-regulators";
+		qcom,pmic-id = "c";
+
+		vreg_l1c: ldo1 {
+			regulator-name = "pm8350c_l1";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+	};
+};
+
+/* Keep firmware reservations while their 5.4 consumers remain out of scope. */
+&removed_mem {
+	reg = <0 0xd8800000 0 0x08e00000>;
+};
+
+&rmtfs_mem {
+	/delete-property/ compatible;
+	/delete-property/ qcom,client-id;
+	/delete-property/ qcom,vmid;
+};
+
+&reserved_memory {
+	memory@9fe00000 {
+		reg = <0 0x9fe00000 0 0x00200000>;
+		no-map;
+	};
+
+	martini_splash: memory@e4d00000 {
+		reg = <0 0xe4d00000 0 0x02300000>;
+		no-map;
+	};
+
+	memory@e7000000 {
+		reg = <0 0xe7000000 0 0x00100000>;
+		no-map;
+	};
+
+	martini_ramoops: memory@e9700000 {
+		reg = <0 0xe9700000 0 0x005b8000>;
+		no-map;
+	};
+};
+
+&ufs_mem_hc {
+	reset-gpios = <&tlmm 203 GPIO_ACTIVE_LOW>;
+	vcc-supply = <&vreg_l7b>;
+	vcc-max-microamp = <800000>;
+	vccq-supply = <&vreg_l9b>;
+	vccq-max-microamp = <900000>;
+	status = "okay";
+};
+
+&ufs_mem_phy {
+	vdda-phy-supply = <&vreg_l5b>;
+	vdda-pll-supply = <&vreg_l6b>;
+	status = "okay";
+};
+
+&usb_1 {
+	status = "okay";
+};
+
+&usb_1_dwc3 {
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
+	dma-coherent;
+	snps,usb2-lpm-disable;
+	ports {
+		/delete-node/ port@1;
+	};
+};
+
+&usb_1_hsphy {
+	vdda-pll-supply = <&vreg_l5b>;
+	vdda18-supply = <&vreg_l1c>;
+	vdda33-supply = <&vreg_l2b>;
+	status = "okay";
+};
+
+&usb_1_qmpphy_usb_ss_in {
+	/delete-property/ remote-endpoint;
+};

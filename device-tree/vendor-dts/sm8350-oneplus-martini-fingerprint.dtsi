@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Martini Goodix G3S resources translated from the OnePlus/OPlus board tree.
+ * Authentication, templates and calibration remain owned by the secure stack.
+ */
+
+/ {
+	fingerprint {
+		/* Official Martini board ABI; the fitted sensor is a Goodix G3S. */
+		compatible = "goodix,goodix_fp";
+		vdd-supply = <&pm8350c_l11>;
+		power-gpios = <&tlmm 166 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 28 GPIO_ACTIVE_LOW>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <38 IRQ_TYPE_EDGE_RISING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&martini_goodix_fp_irq
+			     &martini_goodix_fp_power
+			     &martini_goodix_fp_reset>;
+	};
+};
+
+&apps_rsc {
+	regulators-1 {
+		pm8350c_l11: ldo11 {
+			regulator-name = "pm8350c_l11";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-allow-set-load;
+		};
+	};
+};
+
+&tlmm {
+	martini_goodix_fp_irq: martini-goodix-fp-irq-state {
+		pins = "gpio38";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		input-enable;
+	};
+
+	martini_goodix_fp_power: martini-goodix-fp-power-state {
+		pins = "gpio166";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	martini_goodix_fp_reset: martini-goodix-fp-reset-state {
+		pins = "gpio28";
+		function = "gpio";
+		bias-disable;
+	};
+};

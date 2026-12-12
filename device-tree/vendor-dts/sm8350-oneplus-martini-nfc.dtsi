@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include <dt-bindings/clock/qcom,rpmh.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/* OnePlus martini SN100T stock pins 87/62/86/63 and BBCLK2. */
+&i2c15 {
+	status = "okay";
+
+	nfc@28 {
+		compatible = "nxp,sn100t";
+		reg = <0x28>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <87 IRQ_TYPE_LEVEL_HIGH>;
+		enable-gpios = <&tlmm 62 GPIO_ACTIVE_HIGH>;
+		firmware-gpios = <&tlmm 86 GPIO_ACTIVE_HIGH>;
+		clock-request-gpios = <&tlmm 63 GPIO_ACTIVE_HIGH>;
+		clocks = <&rpmhcc RPMH_LN_BB_CLK2>;
+		clock-names = "ref";
+		wakeup-source;
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_irq_default &nfc_enable_default
+			     &nfc_firmware_default &nfc_clkreq_default>;
+	};
+};
+
+&tlmm {
+	nfc_irq_default: nfc-irq-default-state {
+		pins = "gpio87";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+	nfc_enable_default: nfc-enable-default-state {
+		pins = "gpio62";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+	nfc_firmware_default: nfc-firmware-default-state {
+		pins = "gpio86";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	nfc_clkreq_default: nfc-clkreq-default-state {
+		pins = "gpio63";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+};

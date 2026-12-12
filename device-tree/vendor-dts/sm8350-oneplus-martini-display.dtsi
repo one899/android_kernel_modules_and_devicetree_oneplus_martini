@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+
+&pm8350b {
+	qcom,amoled {
+		compatible = "qcom,qpnp-amoled-regulator";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		oledb@fa00 {
+			reg = <0xfa00>;
+			regulator-name = "oledb";
+			regulator-min-microvolt = <5000000>;
+			regulator-max-microvolt = <8000000>;
+			qcom,swire-control;
+		};
+
+		ab@f900 {
+			reg = <0xf900>;
+			regulator-name = "lab";
+			regulator-min-microvolt = <4550000>;
+			regulator-max-microvolt = <5200000>;
+			qcom,swire-control;
+		};
+
+		ibb@f800 {
+			reg = <0xf800>;
+			regulator-name = "ibb";
+			regulator-min-microvolt = <1400000>;
+			regulator-max-microvolt = <6600000>;
+			qcom,swire-control;
+			regulator-allow-set-load;
+		};
+	};
+};
+
+&martini_splash {
+	iommu-addresses = <&mdss 0 0xe4d00000 0 0x02300000>;
+};
+
+&mdss {
+	memory-region = <&martini_splash>;
+};
+
+&apps_rsc {
+	regulators-1 {
+		vreg_l3c: ldo3 {
+			regulator-name = "pm8350c_l3";
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3008000>;
+		};
+
+		vreg_l8c: ldo8 {
+			regulator-name = "pm8350c_l8";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		vreg_l12c: ldo12 {
+			regulator-name = "pm8350c_l12";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+
+		vreg_l13c: ldo13 {
+			regulator-name = "pm8350c_l13";
+			regulator-min-microvolt = <3200000>;
+			regulator-max-microvolt = <3200000>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+		};
+	};
+};
+
+&dispcc {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+
+	zap-shader {
+		firmware-name = "qcom/oneplus/martini/a660_zap.mdt";
+	};
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&panel_te_default>;
+	vdda-supply = <&vreg_l6b>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "samsung,ams662zs01";
+		reg = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&panel_gpio_default>;
+		vddio-supply = <&vreg_l12c>;
+		vdd-supply = <&vreg_l13c>;
+		reset-gpios = <&tlmm 24 GPIO_ACTIVE_HIGH>;
+		vout-gpios = <&tlmm 25 GPIO_ACTIVE_HIGH>;
+		oneplus,oled-bias-pmic = <&pm8350b>;
+		status = "disabled";
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	vdds-supply = <&vreg_l5b>;
+	status = "okay";
+};
+
+&qupv3_id_0 {
+	status = "okay";
+};
+
+&gpi_dma0 {
+	status = "okay";
+};
+
+&i2c4 {
+	/* Match the 100 kHz GENI default used by the stock touch bus. */
+	clock-frequency = <100000>;
+	status = "okay";
+
+	touchscreen@4b {
+		compatible = "synaptics,s3908";
+		reg = <0x4b>;
+		interrupts-extended = <&tlmm 23 IRQ_TYPE_LEVEL_LOW>;
+		reset-gpios = <&tlmm 22 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&vreg_l3c>;
+		vio-supply = <&vreg_l8c>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_irq_default &touch_reset_default>;
+		touchscreen-size-x = <8640>;
+		touchscreen-size-y = <19200>;
+	};
+};
+
+&tlmm {
+	touch_irq_default: touch-irq-default-state {
+		pins = "gpio23";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		input-enable;
+	};
+
+	touch_reset_default: touch-reset-default-state {
+		pins = "gpio22";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-low;
+	};
+
+	panel_gpio_default: panel-gpio-default-state {
+		pins = "gpio24", "gpio25";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	panel_te_default: panel-te-default-state {
+		pins = "gpio82";
+		function = "mdp_vsync";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};

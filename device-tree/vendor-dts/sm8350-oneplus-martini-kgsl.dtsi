@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+&gpu {
+	qcom,chipid = <0x06060001>;
+	qcom,ubwc-mode = <4>;
+	qcom,min-access-length = <32>;
+	interconnects = <&gem_noc MASTER_GFX3D 0 &mc_virt SLAVE_EBI1 0>;
+	interconnect-names = "gfx-mem";
+
+	/* Bandwidth votes from the stock MT2110 LPDDR5 power table. */
+	qcom,bus-table-ddr = <0 0xbebc2 0x1ae1b6 0x209a8e 0x28973c 0x2dc6c0
+			     0x3c9e30 0x50a524 0x5caf6a 0x65ce03 0xa3140c 0xbe7f17>;
+	qcom,bus-table-cnoc = <0 100>;
+};
+
+&gpu_opp_table {
+	opp-840000000 {
+		qcom,bus-freq = <11>;
+		qcom,opp-acd-level = <0x882a5ffd>;
+	};
+	opp-778000000 {
+		qcom,bus-freq = <11>;
+		qcom,opp-acd-level = <0xa82a5ffd>;
+	};
+	opp-738000000 {
+		qcom,bus-freq = <11>;
+		qcom,opp-acd-level = <0xa82a5ffd>;
+	};
+	opp-676000000 {
+		qcom,bus-freq = <11>;
+		qcom,opp-acd-level = <0x882b5ffd>;
+	};
+	opp-608000000 {
+		qcom,bus-freq = <7>;
+		qcom,bus-min = <7>;
+		qcom,bus-max = <11>;
+		qcom,opp-acd-level = <0xa82a5ffd>;
+	};
+	opp-540000000 {
+		qcom,bus-freq = <7>;
+		qcom,bus-max = <9>;
+		qcom,opp-acd-level = <0xa82c5ffd>;
+	};
+	opp-491000000 {
+		qcom,bus-freq = <6>;
+		qcom,bus-max = <9>;
+		qcom,opp-acd-level = <0xa82c5ffd>;
+	};
+	opp-443000000 {
+		qcom,bus-freq = <6>;
+		qcom,bus-min = <5>;
+		qcom,bus-max = <8>;
+		qcom,opp-acd-level = <0x882c5ffd>;
+	};
+	opp-379000000 {
+		qcom,bus-freq = <6>;
+		qcom,bus-min = <5>;
+		qcom,bus-max = <8>;
+		qcom,opp-acd-level = <0x882e5ffd>;
+	};
+	opp-315000000 {
+		qcom,bus-freq = <2>;
+		qcom,bus-max = <7>;
+		qcom,opp-acd-level = <0x882f5ffd>;
+	};
+};
+
+&gmu {
+	qcom,qmp = <&aoss_qmp>;
+};

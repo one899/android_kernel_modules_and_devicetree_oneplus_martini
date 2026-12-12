@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Martini uses the WCD938x analogue microphone widgets as the controllable
+ * DAPM endpoints.  Keep the existing board DMIC routes and connect each AMIC
+ * through its matching widget instead of bypassing that widget to micbias.
+ */
+&sound {
+	/* Android's stock audio HAL selects its configuration by this name. */
+	model = "lahaina-mtp-snd-card";
+
+	/delete-property/ audio-routing;
+	audio-routing =
+		"TX DMIC1", "Digital Mic1 DMic",
+		"Digital Mic1 DMic", "MIC BIAS1",
+		"TX DMIC3", "Digital Mic3 DMic",
+		"Digital Mic3 DMic", "MIC BIAS3",
+		"IN1_HPHL", "HPHL_OUT",
+		"IN2_HPHR", "HPHR_OUT",
+		"AMIC1", "Analog Mic1",
+		"Analog Mic1", "MIC BIAS1",
+		"AMIC2", "Analog Mic2",
+		"Analog Mic2", "MIC BIAS2",
+		"AMIC3", "Analog Mic3",
+		"Analog Mic3", "MIC BIAS3",
+		"AMIC4", "Analog Mic4",
+		"Analog Mic4", "MIC BIAS3",
+		"AMIC5", "Analog Mic5",
+		"Analog Mic5", "MIC BIAS4",
+		"TX SWR_INPUT", "ADC1_OUTPUT",
+		"TX SWR_INPUT", "ADC2_OUTPUT",
+		"TX SWR_INPUT", "ADC3_OUTPUT",
+		"TX SWR_INPUT", "ADC4_OUTPUT";
+};
+
+/*
+ * Martini's stock MBHC description programs HPHL_SW to zero.  The upstream
+ * WCD938x binding expresses that electrical state as a normally-closed jack
+ * switch instead of the downstream integer property.
+ */
+&wcd938x {
+	qcom,hphl-jack-type-normally-closed;
+};

@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Martini USB0: OnePlusOSS lahaina-usb.dtsi and martini-common.dtsi.
+ * Use the upstream integrated SM8350 glue, as on GT, with Martini's own
+ * PHY supplies and PMIC GLINK connector. VBUS remains firmware-controlled.
+ */
+/delete-node/ &usb_1;
+
+&{/soc@0} {
+	martini_dwc3: usb@a600000 {
+		compatible = "qcom,sm8350-dwc3", "qcom,snps-dwc3";
+		reg = <0 0x0a600000 0 0x100000>;
+
+		clocks = <&gcc GCC_CFG_NOC_USB3_PRIM_AXI_CLK>,
+			 <&gcc GCC_USB30_PRIM_MASTER_CLK>,
+			 <&gcc GCC_AGGRE_USB3_PRIM_AXI_CLK>,
+			 <&gcc GCC_USB30_PRIM_SLEEP_CLK>,
+			 <&gcc GCC_USB30_PRIM_MOCK_UTMI_CLK>;
+		clock-names = "cfg_noc", "core", "iface", "sleep", "mock_utmi";
+		assigned-clocks = <&gcc GCC_USB30_PRIM_MOCK_UTMI_CLK>,
+				  <&gcc GCC_USB30_PRIM_MASTER_CLK>;
+		assigned-clock-rates = <19200000>, <200000000>;
+
+		interrupts-extended = <&intc GIC_SPI 133 IRQ_TYPE_LEVEL_HIGH>,
+				      <&intc GIC_SPI 130 IRQ_TYPE_LEVEL_HIGH>,
+				      <&intc GIC_SPI 131 IRQ_TYPE_LEVEL_HIGH>,
+				      <&pdc 14 IRQ_TYPE_EDGE_BOTH>,
+				      <&pdc 15 IRQ_TYPE_EDGE_BOTH>,
+				      <&pdc 17 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "dwc_usb3", "pwr_event", "hs_phy_irq",
+				  "dp_hs_phy_irq", "dm_hs_phy_irq", "ss_phy_irq";
+
+		power-domains = <&gcc USB30_PRIM_GDSC>;
+		resets = <&gcc GCC_USB30_PRIM_BCR>;
+		interconnects = <&aggre1_noc MASTER_USB3_0 0 &mc_virt SLAVE_EBI1 0>,
+				<&gem_noc MASTER_APPSS_PROC 0 &config_noc SLAVE_USB3_0 0>;
+		interconnect-names = "usb-ddr", "apps-usb";
+		iommus = <&apps_smmu 0x0 0x0>;
+
+		/* SM8350 core quirks and the effective Martini USB0 properties. */
+		snps,dis_u2_susphy_quirk;
+		snps,dis_u3_susphy_quirk;
+		snps,dis_enblslpm_quirk;
+		snps,dis-u1-entry-quirk;
+		snps,dis-u2-entry-quirk;
+		snps,usb2-lpm-disable;
+		snps,has-lpm-erratum;
+		snps,hird-threshold = /bits/ 8 <0>;
+		snps,is-utmi-l1-suspend;
+		tx-fifo-resize;
+		maximum-speed = "super-speed-plus";
+		phys = <&usb_1_hsphy>, <&usb_1_qmpphy QMP_USB43DP_USB3_PHY>;
+		phy-names = "usb2-phy", "usb3-phy";
+
+		/* UCSI selects the data role; default peripheral preserves NCM. */
+		dr_mode = "otg";
+		usb-role-switch;
+		role-switch-default-mode = "peripheral";
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+				martini_dwc3_hs: endpoint {
+					remote-endpoint = <&martini_usb_hs>;
+				};
+			};
+
+			port@1 {
+				reg = <1>;
+				martini_dwc3_ss: endpoint {
+					remote-endpoint = <&usb_1_qmpphy_usb_ss_in>;
+				};
+			};
+		};
+	};
+};
+
+&usb_1_qmpphy_out {
+	remote-endpoint = <&martini_usb_ss>;
+};
+
+&usb_1_qmpphy_usb_ss_in {
+	remote-endpoint = <&martini_dwc3_ss>;
+};

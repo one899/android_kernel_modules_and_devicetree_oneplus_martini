@@ -1,0 +1,9 @@
+id=martini_ssc
+name=OnePlus 9RT SSC sensors
+version=1.2
+versionCode=3
+author=one899
+description=Sensor power and SSC timer compatibility for the Martini 6.18 kernel
+built_kernel_release=6.18.32-android17-0-martini
+built_charger_sha256=f350a84b14da77d6802417aaade521b3931e8e5359814374255f2d93146c79fd
+built_sensor_sha256=00036a441d47267f230f603a223b80b964c22c0698fe7872101346cc89adb4b7

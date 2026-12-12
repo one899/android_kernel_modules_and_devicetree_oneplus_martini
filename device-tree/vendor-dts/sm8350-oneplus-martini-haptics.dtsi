@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* OnePlusOSS martini-20820 enables PM8350B's RX SoundWire endpoint.
+ * Motor: stock 1280 mV and 5882 us. The HV register truncates to 50 mV,
+ * hence 1250 mV; no GT motor voltage, calibration or waveform is substituted.
+ * Common PM8350B defaults/SDAM layout follow this board's stock PMIC overlay.
+ */
+&pm8350b {
+	martini_haptics: haptics@f000 {
+		compatible = "qcom,pm8350b-haptics";
+		reg = <0xf000>, <0xf100>, <0xf200>;
+		interrupts = <0x3 0xf0 0x1 IRQ_TYPE_EDGE_RISING>;
+		interrupt-names = "fifo-empty";
+		qcom,vmax-microvolt = <1250000>;
+		qcom,lra-period-us = <5882>;
+		qcom,drive-waveform = <1>;
+		qcom,brake-waveform = <1>;
+		qcom,brake-mode = <1>;
+		qcom,brake-pattern = [ff 3f 1f];
+		nvmem = <&pmk8350_sdam_46>;
+		nvmem-names = "haptics-config";
+		nvmem-cells = <&martini_haptics_brake>;
+		nvmem-cell-names = "brake-calibration";
+		status = "okay";
+		martini_haptics_swr_access: regulator-swr-access {
+			regulator-name = "pm8350b-haptics-swr-access";
+		};
+	};
+};
+
+&pmk8350_sdam_2 {
+	martini_haptics_brake: brake-calibration@7c { reg = <0x7c 0x1>; };
+};
+
+&swr1 {
+	martini_swr_haptics: haptics@0,0 {
+		compatible = "sdw20217f00100";
+		reg = <0 0>;
+		swr-access-supply = <&martini_haptics_swr_access>;
+		#sound-dai-cells = <0>;
+		status = "okay";
+	};
+};
+
+/*
+ * This fragment is included before the board sound node is declared.  Create
+ * the same /sound node here; DTC merges the later labelled declaration.
+ * Martini 20820 restores the HAP_IN <- PCM_OUT route disabled by common.
+ */
+/ {
+	sound {
+		martini_haptics_backend: haptics-playback-dai-link {
+			link-name = "Haptics Playback";
+
+			cpu {
+				sound-dai = <&q6afedai RX_CODEC_DMA_RX_6>;
+			};
+
+			codec {
+				sound-dai = <&martini_swr_haptics>, <&swr1 1>, <&rxmacro 5>;
+			};
+
+			platform {
+				sound-dai = <&q6routing>;
+			};
+		};
+	};
+};
