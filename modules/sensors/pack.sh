@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-2.0-only
 set -euo pipefail
 src=$(cd -- "$(dirname -- "$0")" && pwd)
 python3 - "$src" "${1:?specify martini_ssc.ko}" "${2:?specify destination zip}" <<'PY'
@@ -9,7 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 source, module, output = map(Path, argv[1:])
 with ZipFile(output, "x", compression=ZIP_DEFLATED) as archive:
-    for path in (source / "module.prop", source / "post-fs-data.sh", module):
+    for path in (source / "module.prop", source / "post-fs-data.sh", source / "service.sh", module):
         info = ZipInfo(path.name)
         info.create_system = 3
         mode = 0o755 if path.suffix == ".sh" else 0o644

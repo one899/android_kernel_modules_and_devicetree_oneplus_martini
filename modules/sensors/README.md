@@ -1,7 +1,16 @@
-# Martini SSC sensors compatibility module
+# Martini SSC sensor module
 
-`martini_ssc.c` provides the OnePlus 9RT sensor rail enablement and Qualcomm SSC slow-timer ioctl expected by the sensor stack.
+This module targets the OnePlus 9RT (martini / MT2110) 6.18.32 Android 17 kernel.
 
-The module uses the PM8350C L7/L8 supplies and registers `/dev/sensors`. `post-fs-data.sh` loads the module from its packaged module directory and applies the device-node ownership, mode, and SELinux label. The source is GPL-2.0-only.
+The current module provides the following verified behavior.
 
-Run the repository-level `build.sh` to compile it. `pack.sh` can package an already-built `martini_ssc.ko` as a module ZIP. The build and packaging scripts do not flash or install anything on a device.
+- Enables the PM8350C L7 and L8 sensor rails at 3.008 V and 1.8 V.
+- Registers `/dev/sensors` and implements the Qualcomm SSC slow-timer ioctl, including the 32-bit compatibility form.
+- Applies ownership, mode, and SELinux labeling to the sensor and SDSP FastRPC device nodes.
+- Initializes the vendor sensor script directory and restarts the vendor sensor services once the nodes exist.
+
+The v1.2 runtime package is `prebuilt/6.18.32-android17-0-martini/martini-ssc-module-v1.2.zip`.
+
+The device currently boots SLPI and exposes the expected FastRPC nodes. The vendor `sscrpcd` process still fails while initializing FastRPC domain 2 with `apps_dev_init ... ENOENT`, so the Android Sensor HAL does not yet enumerate the physical accelerometer, gyroscope, magnetometer, proximity, or light sensors. That remaining issue belongs to the 6.18 FastRPC domain compatibility layer and is tracked separately from this KernelSU module.
+
+Installation is reversible through KernelSU. The package does not flash partitions.
