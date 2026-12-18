@@ -9,6 +9,10 @@ This directory contains the authored Linux 6.18 board description and the Martin
 
 The board identifiers in the sample DTS describe the 20820 Lahaina v2.1 / PCB 12–34 configuration. Confirm the target bootloader's board selection before using the sample on a different board revision.
 
+## r407 effective board tree
+
+The [effective DTS](sm8350-oneplus-martini-r407.dts) includes the video, voice, CPU, interconnect, IPA and UART wake changes. The [exact DTB](../prebuilt/6.18.32-android17-0-martini/r407/sm8350-oneplus-martini-r407.dtb) matches the embedded kernel bytes. Recompilation with dtc reproduces the board description and can change the binary layout.
+
 ## Compile the minimal board DTS
 
 Use the matching Android Common Kernel 6.18 source tree and its device-tree compiler.
