@@ -1,23 +1,14 @@
-# Linux 6.18 out-of-tree modules
+# External modules for Martini
 
-The modules in this directory target the OnePlus 9RT (martini / MT2110) Linux 6.18.32 kernel.
+Use the [repository build command](../README.md#build-and-verify) with a complete kernel output tree. The VIDC module uses the matching kernel's `techpack/video` compatibility headers and `drivers/devfreq` headers.
 
-- `charger/` contains the GPL-2.0 `martini_chg_v2` module for ColorOS charger and SuperVOOC compatibility.
-- `sensors/` contains the GPL-2.0 `martini_ssc` module, its installer files, and a ZIP packer.
+| Source | Output | Partition |
+|---|---|---|
+| [charger](charger) | `martini_chg_v2.ko` | vendor_dlkm |
+| [vidc](vidc) | `msm-vidc.ko` | vendor_dlkm |
+| [fengchi](fengchi) | `martini_fengchi.ko` | vendor_dlkm |
+| [sensors](sensors) | `martini_ssc.ko` | odm_dlkm |
 
-The module sources are kept separate from the kernel repository. Build them against the exact configured kernel output used by the target image. Kernel release, configuration, compiler, and symbol versions must match the target kernel.
+The build sets `CONFIG_MODULE_SIG_ALL=n` for external modules. Apply the target kernel's signing policy when integrating rebuilt modules. The sensor ZIP is for stand-alone testing. The partition layout already loads SSC once from ODM.
 
-## Build
-
-Install Clang 19 and GNU make. Set `KERNEL_SRC`, `KERNEL_OUT`, and `TOOLCHAIN_ROOT`, then run from the repository root.
-
-```sh
-export KERNEL_SRC=/path/to/linux-6.18
-export KERNEL_OUT=/path/to/configured/output
-export TOOLCHAIN_ROOT=/path/to/clang-19/toolchain
-./build.sh ./out
-```
-
-The output directory receives `martini_chg_v2.ko`, `martini_ssc.ko`, and `martini-ssc-module.zip`. The build script does not install modules or write to device partitions.
-
-The `prebuilt/6.18.32-android17-0-martini/` directory contains the modules and sensor ZIP compiled against the matching local kernel output tree. `BUILD.txt` records build provenance, and `SHA256SUMS` covers every artifact. Runtime installation is not claimed.
+The [r407 partition manifest](../dlkm/SHA256SUMS) describes the shipped module files. The older `modules/prebuilt` files document the original two-module build.

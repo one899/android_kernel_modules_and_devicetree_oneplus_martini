@@ -1,0 +1,11 @@
+*.sh text eol=lf
+*.py text eol=lf
+*.rc text eol=lf
+*.fragment text eol=lf
+*.dts text eol=lf
+*.dtsi text eol=lf
+*.ko binary
+*.img binary
+*.dtb binary
+dlkm/*_dlkm/** -text
+dlkm/**/lib/modules/*.ko binary
