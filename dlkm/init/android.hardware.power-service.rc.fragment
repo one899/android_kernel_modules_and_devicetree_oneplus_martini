@@ -1,0 +1,2 @@
+on post-fs
+    exec u:r:vendor_modprobe:s0 -- /vendor/bin/modprobe -a -d /vendor/lib/modules martini_fengchi
