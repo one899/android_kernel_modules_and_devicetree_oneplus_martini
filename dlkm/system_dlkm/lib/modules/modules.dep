@@ -1,0 +1,70 @@
+6lowpan.ko:
+8021q.ko:
+9pnet.ko: netfs.ko
+9pnet_fd.ko: 9pnet.ko netfs.ko
+aqc111.ko: usbnet.ko mii.ko
+asix.ko: usbnet.ko mii.ko
+ax88179_178a.ko: usbnet.ko mii.ko
+bsd_comp.ko: ppp_generic.ko slhc.ko
+btsdio.ko:
+can-bcm.ko: can.ko
+can-dev.ko:
+can-gw.ko: can.ko
+can-raw.ko: can.ko
+can.ko:
+cctrng.ko:
+cdc-acm.ko:
+cdc_eem.ko: usbnet.ko mii.ko
+cdc_ether.ko: usbnet.ko mii.ko
+cdc_ncm.ko: cdc_ether.ko usbnet.ko mii.ko
+crc-ccitt.ko:
+dwc_pcie_pmu.ko:
+ftdi_sio.ko: usbserial.ko
+gnss.ko:
+gzvm.ko:
+hidp.ko:
+ieee802154.ko:
+ieee802154_6lowpan.ko: ieee802154.ko 6lowpan.ko
+ieee802154_socket.ko: ieee802154.ko
+kheaders.ko:
+l2tp_core.ko:
+l2tp_ppp.ko: l2tp_core.ko pppox.ko ppp_generic.ko slhc.ko
+mac802154.ko: crc-ccitt.ko ieee802154.ko
+macsec.ko:
+mii.ko:
+netfs.ko:
+nhc_dest.ko: 6lowpan.ko
+nhc_fragment.ko: 6lowpan.ko
+nhc_hop.ko: 6lowpan.ko
+nhc_ipv6.ko: 6lowpan.ko
+nhc_mobility.ko: 6lowpan.ko
+nhc_routing.ko: 6lowpan.ko
+nhc_udp.ko: 6lowpan.ko
+open-dice.ko:
+ppp_deflate.ko: ppp_generic.ko slhc.ko
+ppp_generic.ko: slhc.ko
+ppp_mppe.ko: ppp_generic.ko slhc.ko
+pppox.ko: ppp_generic.ko slhc.ko
+pps_core.ko:
+pptp.ko: pppox.ko ppp_generic.ko slhc.ko
+ptp.ko: pps_core.ko
+r8152.ko: mii.ko
+r8153_ecm.ko: r8152.ko cdc_ether.ko usbnet.ko mii.ko
+rfcomm.ko:
+rtl8150.ko:
+slcan.ko: can-dev.ko
+slhc.ko:
+thunderbolt.ko:
+usbmon.ko:
+usbnet.ko: mii.ko
+usbserial.ko:
+vcan.ko: can-dev.ko
+vcpu_stall_detector.ko:
+virtio_balloon.ko:
+virtio_blk.ko:
+virtio_console.ko:
+virtio_pci.ko: virtio_pci_legacy_dev.ko virtio_pci_modern_dev.ko
+virtio_pci_legacy_dev.ko:
+virtio_pci_modern_dev.ko:
+vmw_vsock_virtio_transport.ko:
+wwan.ko:
