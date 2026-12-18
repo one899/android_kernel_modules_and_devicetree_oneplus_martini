@@ -9,6 +9,20 @@ while [ "$tries" -lt 30 ]; do
     sleep 1
 done
 
+route=/sys/module/fastrpc/parameters/martini_sdsp_route
+if [ -e "$route" ] && [ "$(cat "$route")" != Y ]; then
+    if echo Y > "$route" && [ "$(cat "$route")" = Y ]; then
+        log -t MartiniSSC 'SDSP routing enabled at service stage'
+    else
+        log -p e -t MartiniSSC 'SDSP routing unavailable at service stage'
+    fi
+fi
+if [ -c /dev/sensors ]; then
+    chown system:system /dev/sensors
+    chmod 0664 /dev/sensors
+    restorecon /dev/sensors
+fi
+
 if [ -e /dev/fastrpc-sdsp ]; then
     chown system:system /dev/fastrpc-sdsp
     chmod 0660 /dev/fastrpc-sdsp
@@ -36,7 +50,12 @@ if [ -d /vendor/etc/sensors/scripts ]; then
 fi
 
 setprop persist.vendor.sensors.allow_non_default_discovery true
-setprop ctl.restart vendor.sensors
-sleep 1
-setprop ctl.restart vendor.sensors-hal-2-0-multihal
+# Let an active SSC listener and HAL finish their initial sensor discovery.
+for service in vendor.sensors vendor.sensors-hal-2-0-multihal; do
+    state=$(getprop "init.svc.$service")
+    log -t MartiniSSC "$service state=$state"
+    if [ "$state" = stopped ]; then
+        setprop ctl.start "$service"
+    fi
+done
 log -t MartiniSSC 'Sensor vendor startup compatibility applied'

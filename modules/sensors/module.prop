@@ -1,6 +1,6 @@
 id=martini_ssc
 name=OnePlus 9RT SSC sensors
-version=1.2
-versionCode=3
+version=1.4.1
+versionCode=6
 author=one899
-description=OnePlus 9RT SSC sensor rails, timer and vendor startup compatibility for the Martini 6.18 kernel
+description=OnePlus 9RT SSC board data, sensor power, timer and SDSP routing for Martini 6.18 with Android-triggered SLPI boot
