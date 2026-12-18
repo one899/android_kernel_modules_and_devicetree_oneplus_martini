@@ -1,0 +1,3 @@
+system_dlkm /system_dlkm erofs ro wait,slotselect,logical,first_stage_mount,nofail
+vendor_dlkm /vendor_dlkm erofs ro wait,slotselect,logical,first_stage_mount,nofail
+odm_dlkm /odm_dlkm erofs ro wait,slotselect,logical,first_stage_mount,nofail

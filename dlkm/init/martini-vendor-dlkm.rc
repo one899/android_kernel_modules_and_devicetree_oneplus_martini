@@ -1,0 +1,7 @@
+on post-fs
+    write /sys/module/fastrpc/parameters/martini_sdsp_route Y
+    insmod /vendor/lib/modules/martini_chg_v2.ko
+
+on post-fs-data
+    insmod /odm/lib/modules/martini_ssc.ko
+    wait /dev/sensors 1
