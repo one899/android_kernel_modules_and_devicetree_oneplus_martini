@@ -1,28 +1,27 @@
-# OnePlus 9RT Linux 6.18 modules and device tree
+# android_kernel_modules_and_devicetree_oneplus_martini
 
-The r407 development snapshot targets OnePlus 9RT (MT2110, martini, SM8350) on Android 17 with kernel release `6.18.32-android17-0-martini`. Use the [matching kernel commit](https://github.com/one899/android_kernel_oneplus_martini/commit/7cf69c84c724d55cf0bb0a0713cbd7daba6962eb) for the board interfaces and in-tree headers.
+Source-only external kernel modules, device tree sources, and DLKM build/integration scripts for **OnePlus 9RT (`martini` / `MT2110`, SM8350)** on Linux **6.18 GKI 2.0**, organized in the standard OnePlus/OPLUS `device/`, `kernel/`, and `vendor/` tree layout.
 
-| Partition | Contents | Loaded by |
-|---|---|---|
-| [system_dlkm](dlkm/system_dlkm) | 70 generic kernel modules | On demand |
-| [vendor_dlkm](dlkm/vendor_dlkm) | Charger, Lahaina video codec and Fengchi | Android init at post-fs |
-| [odm_dlkm](dlkm/odm_dlkm) | SSC board data, sensor supplies and slow timer | Android init at post-fs-data before SLPI |
+## Directory Layout
 
-The [r407 artifacts](prebuilt/6.18.32-android17-0-martini/r407) include all three EROFS images, the effective DTB and SHA-256 checksums. The [board sources](device-tree) include the effective r407 DTS. The r407 boot path still embeds its DTB. Standby drain and unexpected resets remain under investigation.
+- `device/oneplus/martini/`
+  - `build.sh`: Out-of-tree module build helper
+  - `dlkm/`: `fstab.martini`, `file_contexts`, init `.rc` fragments, module load/dep lists, and EROFS packing/verification scripts
+- `kernel/msm-6.18/techpack/video/`
+  - `msm/vidc/`: Lahaina/SM8350 VIDC video codec external module source
+- `vendor/oplus/kernel/`
+  - `charger/`: Martini v2 charger external module (`martini_chg_v2`)
+  - `cpu/`: `martini_fengchi`, `martini_sched_opt`, `game_opt`, `sched/sched_assist`, `sched_ext`, and shared headers (`include/`)
+  - `hans/`, `ipc/`, `synchronize/`: OPLUS freezer, IPC, and locking modules
+  - `network/`: `linkpower_module`, `oplus_game_first`
+  - `mm/`: `dynamic_readahead`, `kshrink_slabd`, `kswapd_opt`, `mglru_opt`, `mm_misc`, `mm_osvelte`, `pcppages_opt`, `proactive_compact`, `uxmem_opt`, `zram_opt`
+- `vendor/oplus/secure/biometrics/fingerprints/goodix_optical_fp/`: Goodix optical fingerprint driver source
+- `vendor/oplus/sensor/kernel/martini_ssc/`: Martini SSC sensor board module and integration scripts
+- `vendor/qcom/opensource/securemsm/`: `smcinvoke` and `qseecom` external module sources
+- `vendor/qcom/proprietary/devicetree/`:
+  - `bindings/`: SM8350/LPASS/QDSP6 `dt-bindings` headers
+  - `oplus/`: Martini board `.dts` (`r341`, `r407`, `r485`, `securemsm`) and subsystem `.dtsi` overlays
 
-## Build and verify
+## Related Kernel Tree
 
-Use a Linux host with the matching configured ARM64 kernel output, Clang and LLVM 19, GNU make, Python 3, kmod, erofs-utils and the kernel build dependencies. Use a new output directory for each build.
-
-```sh
-export KERNEL_SRC=/path/to/kernel
-export KERNEL_OUT=/path/to/kernel-output
-export TOOLCHAIN_ROOT=/path/to/toolchain
-./build.sh ./out
-python3 dlkm/verify.py "$KERNEL_OUT"
-bash dlkm/pack.sh ./repack
-```
-
-The [external module build](modules) writes four kernel modules and a sensor test ZIP. The [DLKM tools](dlkm) check and repack the tracked partition trees. See the integration notes there for dependencies, signing and load order.
-
-The original GPL-2.0 license and per-file SPDX notices apply. The historical module builds remain in their versioned paths.
+- Kernel source: https://github.com/one899/android_kernel_oneplus_martini
