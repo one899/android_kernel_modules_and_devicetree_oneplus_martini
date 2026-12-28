@@ -1,0 +1,3 @@
+ccflags-y += -I$(src) -I$(srctree) -I/root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/inc -DCONFIG_OPLUS_FEATURE_SCHED_ASSIST=1 -DCONFIG_OPLUS_LOCKING_STRATEGY=1 -DCONFIG_LOCKING_PROTECT=1 -DCONFIG_OPLUS_BINDER_STRATEGY=1 -DCONFIG_HMBIRD_SCHED_BPF=1 -DCONFIG_OPLUS_LOCKING_OSQ -DCONFIG_OPLUS_LOCKING_MONITOR -DCONFIG_PCPU_RWSEM_LOCKING_PROTECT -DCONFIG_OPLUS_SYSTEM_KERNEL_QCOM -Wno-error=missing-prototypes -Wno-error=unused-function
+obj-m += oplus_locking_strategy.o
+oplus_locking_strategy-y := locking_main.o sysfs.o kern_lock_stat.o oplus_locking.o sched_assist_locking.o oplus_lock_boost.o shared_mem_channel.o locks/futex.o locks/mutex.o locks/rwsem.o locks/percpu_rwsem.o

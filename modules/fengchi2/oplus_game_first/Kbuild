@@ -1,0 +1,2 @@
+ccflags-y += -I$(src) -I$(srctree) -Wno-error=missing-prototypes -Wno-error=unused-function
+obj-m += oplus_game_first.o
