@@ -721,7 +721,44 @@ DEFINE_INT_PROC(io_boost_dur_ms, io_boost_dur_ms);
 DEFINE_INT_PROC(fake_cpu7_max, fake_cpu7_max);
 DEFINE_INT_PROC(lb_enable, lb_enable);
 DEFINE_INT_PROC(im_flag_app, im_flag_app);
-DEFINE_INT_PROC(fb_sys_ctrl, fb_sys_ctrl);
+static int fb_sys_ctrl_show(struct seq_file *m, void *v)
+{
+	mutex_lock(&g_fc.lock);
+	seq_printf(m, "%d\n", g_fc.fb_sys_ctrl);
+	mutex_unlock(&g_fc.lock);
+	return 0;
+}
+static int fb_sys_ctrl_open(struct inode *in, struct file *f)
+{
+	return single_open(f, fb_sys_ctrl_show, NULL);
+}
+static ssize_t fb_sys_ctrl_write(struct file *f, const char __user *ubuf,
+				 size_t len, loff_t *ppos)
+{
+	char buf[32];
+	int val = 0;
+	if (fc_copy_user_buf(ubuf, len, buf, sizeof(buf)) < 0)
+		return -EFAULT;
+	if (kstrtoint(strim(buf), 10, &val) < 0)
+		return -EINVAL;
+	mutex_lock(&g_fc.lock);
+	g_fc.fb_sys_ctrl = val;
+	mutex_unlock(&g_fc.lock);
+	return len;
+}
+static long fb_sys_ctrl_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
+{
+	return 0;
+}
+static const struct proc_ops fb_sys_ctrl_ops = {
+	.proc_open         = fb_sys_ctrl_open,
+	.proc_read         = seq_read,
+	.proc_write        = fb_sys_ctrl_write,
+	.proc_lseek        = seq_lseek,
+	.proc_release      = single_release,
+	.proc_ioctl        = fb_sys_ctrl_ioctl,
+	.proc_compat_ioctl = fb_sys_ctrl_ioctl,
+};
 
 #define DEFINE_RW_OPS(prefix, show_fn, write_fn)			\
 static int prefix##_open(struct inode *in, struct file *f)		\
