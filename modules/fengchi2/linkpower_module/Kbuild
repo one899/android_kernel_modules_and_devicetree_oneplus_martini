@@ -1,0 +1,3 @@
+ccflags-y += -I$(src) -I$(srctree) -DQCOM_PLATFORM -Wno-error=missing-prototypes -Wno-error=unused-function
+obj-m += oplus_network_linkpower_module.o
+oplus_network_linkpower_module-y := linkpower_main.o linkpower_netlink/linkpower_netlink.o sk_pid_hook/sk_pid_hook.o data_wakeup_hook/data_wakeup_hook.o heartbeat_proxy/qualcomm/heartbeat_proxy_qcom.o qrtr_hook/qrtr_hook.o
