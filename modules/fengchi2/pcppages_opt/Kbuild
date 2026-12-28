@@ -1,0 +1,3 @@
+ccflags-y += -I$(src) -I$(srctree) -Wno-error=missing-prototypes
+obj-m += oplus_bsp_pcppages_opt.o
+oplus_bsp_pcppages_opt-y := pcppages_opt.o

@@ -1,0 +1,3 @@
+ccflags-y += -I$(src) -I$(srctree) -I/root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/inc -I/root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/inc/linux -I/mnt/e/op16_src/modules/vendor/oplus/kernel/mm -I/root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/mm_osvelte -I/mnt/e/op16_src/modules/vendor/oplus/kernel/cpu/sched_ext -DCONFIG_OPLUS_FEATURE_SCHED_ASSIST=1 -DCONFIG_OPLUS_LOCKING_STRATEGY=1 -DCONFIG_LOCKING_PROTECT=1 -DCONFIG_OPLUS_BINDER_STRATEGY=1 -DCONFIG_HMBIRD_SCHED_BPF=1 -DCONFIG_OPLUS_FEATURE_MM_OSVELTE -DCONFIG_OPLUS_FEATURE_ZRAM_OPT -Wno-error=missing-prototypes -Wno-error=unused-function
+obj-m += oplus_bsp_zram_opt.o
+oplus_bsp_zram_opt-y := zram_opt.o

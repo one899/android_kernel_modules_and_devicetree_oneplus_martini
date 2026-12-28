@@ -1,0 +1,3 @@
+ccflags-y += -I$(src) -I$(srctree) -Wno-error=missing-prototypes
+obj-m += oplus_bsp_kshrink_slabd.o
+oplus_bsp_kshrink_slabd-y := kshrink_slabd.o
