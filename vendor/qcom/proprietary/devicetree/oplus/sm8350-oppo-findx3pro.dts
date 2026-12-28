@@ -9,6 +9,7 @@
 	#address-cells = <0x02>;
 	#size-cells = <0x02>;
 	qcom,msm-id = <0x19f 0x20001 0x1c8 0x20001 0x1f5 0x20001>;
+	oppo,dtsi_no = <0x4e3f>;
 	oplus,dtsi_no = <0x4e3f>;
 	model = "OPPO Find X3 Pro (PEEM00 / 20031, SM8350)";
 	compatible = "qcom,lahaina";
