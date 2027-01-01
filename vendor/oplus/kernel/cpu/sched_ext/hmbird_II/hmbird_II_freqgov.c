@@ -694,28 +694,6 @@ clear:
 	rq->scx.cpuperf_target = 0;
 }
 
-bool hmbird_gov_cpuperf_update(int cpu, u32 perf, unsigned int flags)
-{
-	struct hmbird_gov_cpu *hg_cpu;
-	int cluster_id = topology_cluster_id(cpu);
-	bool handled = false;
-
-	if (!hmbird_gov_cluster_valid(cluster_id))
-		return false;
-
-	rcu_read_lock_sched_notrace();
-	if (READ_ONCE(gov_flag[cluster_id])) {
-		hg_cpu = &per_cpu(hmbird_gov_cpu, cpu);
-		if (READ_ONCE(hg_cpu->hg_policy)) {
-			WRITE_ONCE(cpu_rq(cpu)->scx.cpuperf_target, perf);
-			hmbirdgov_update_freq(&hg_cpu->update_util, 0, flags);
-			handled = true;
-		}
-	}
-	rcu_read_unlock_sched_notrace();
-	return handled;
-}
-
 static int hmbird_gov_kthread_create(struct hmbird_gov_policy *hg_policy)
 {
 	struct task_struct *thread;

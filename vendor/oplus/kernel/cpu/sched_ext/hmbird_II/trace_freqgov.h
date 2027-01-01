@@ -33,7 +33,7 @@ TRACE_EVENT(hmbird_freq_update,
 #endif /*_TRACE_FREQGOV_H */
 
 #undef TRACE_INCLUDE_PATH
-#define TRACE_INCLUDE_PATH /root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/sched_ext/hmbird_II
+#define TRACE_INCLUDE_PATH ./hmbird_II
 
 #undef TRACE_INCLUDE_FILE
 #define TRACE_INCLUDE_FILE trace_freqgov

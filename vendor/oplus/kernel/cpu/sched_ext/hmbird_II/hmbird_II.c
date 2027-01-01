@@ -23,9 +23,7 @@
 #include <trace/hooks/sched.h>
 #include <trace/events/task.h>
 #if IS_ENABLED(CONFIG_CPU_IDLE_GOV_QCOM_LPM)
-#if IS_ENABLED(CONFIG_CPU_IDLE_GOV_QCOM_LPM)
 #include "trace-qcom-lpm.h"
-#endif
 #endif
 #include <linux/preempt.h>
 #include <linux/irq_work.h>

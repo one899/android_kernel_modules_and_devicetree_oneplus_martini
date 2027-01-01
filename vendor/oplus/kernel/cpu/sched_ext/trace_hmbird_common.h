@@ -51,7 +51,7 @@ TRACE_EVENT(hmbird_minidump_snapshot,
 #endif /*_TRACE_HMBIRD_COMMON_H */
 
 #undef TRACE_INCLUDE_PATH
-#define TRACE_INCLUDE_PATH /root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/sched_ext
+#define TRACE_INCLUDE_PATH .
 
 #undef TRACE_INCLUDE_FILE
 #define TRACE_INCLUDE_FILE trace_hmbird_common

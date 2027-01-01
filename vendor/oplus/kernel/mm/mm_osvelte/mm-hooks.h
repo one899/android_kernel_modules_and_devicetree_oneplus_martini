@@ -15,9 +15,9 @@ DECLARE_HOOK(oplus_mm_vh_set_or_clear_scene,
 
 #undef TRACE_INCLUDE_PATH
 #if IS_ENABLED(CONFIG_OPLUS_VENDOR_QCOM)
-#define TRACE_INCLUDE_PATH /root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/mm_osvelte
+#define TRACE_INCLUDE_PATH ../../vendor/oplus/kernel/mm/mm_osvelte
 #else
-#define TRACE_INCLUDE_PATH /root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/mm_osvelte
+#define TRACE_INCLUDE_PATH ../../kernel_device_modules-6.18/drivers/dma-buf/heaps/mm_osvelte
 #endif
 
 #undef TRACE_INCLUDE_FILE

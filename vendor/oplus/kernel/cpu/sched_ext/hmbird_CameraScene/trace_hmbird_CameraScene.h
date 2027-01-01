@@ -17,7 +17,7 @@
 #endif /*_TRACE_HMBIRD_CAMERASCENE_H */
 
 #undef TRACE_INCLUDE_PATH
-#define TRACE_INCLUDE_PATH /root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/sched_ext/hmbird_CameraScene
+#define TRACE_INCLUDE_PATH hmbird_CameraScene
 
 #undef TRACE_INCLUDE_FILE
 #define TRACE_INCLUDE_FILE trace_hmbird_CameraScene

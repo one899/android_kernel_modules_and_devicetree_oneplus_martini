@@ -58,7 +58,6 @@ void gov_switch_state_systrace_c(void);
 unsigned int get_tl_from_perf(unsigned int cpu, u32 perf);
 void hmbird_gov_update_soft_limit_cpufreq(struct hmbird_gov_policy *hg_policy);
 bool is_hmbird_gov_running(unsigned int cluster_id);
-bool hmbird_gov_cpuperf_update(int cpu, u32 perf, unsigned int flags);
 void update_softlimit_systrace_c(struct hmbird_gov_policy *hg_policy);
 
 struct heavy_boost_params{

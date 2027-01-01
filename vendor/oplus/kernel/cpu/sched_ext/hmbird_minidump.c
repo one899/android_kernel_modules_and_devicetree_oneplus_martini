@@ -17,7 +17,7 @@
 
 #ifdef CONFIG_ARCH_QCOM
 #if IS_ENABLED(CONFIG_QCOM_MINIDUMP)
-/* QCOM minidump disabled on SM8350 */
+#include <soc/qcom/minidump.h>
 #endif
 #endif /* CONFIG_ARCH_QCOM */
 

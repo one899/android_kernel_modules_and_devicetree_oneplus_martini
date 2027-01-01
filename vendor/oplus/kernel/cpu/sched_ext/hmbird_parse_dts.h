@@ -40,8 +40,8 @@ static inline enum hmbird_dts_config get_hmbird_config_type(void)
                 }
         }
 
-        hmbird_config_type = HMBIRD_EXT;
-        pr_info("hmbird config default HMBIRD_EXT (SM8350)");
+        hmbird_config_type = HMBIRD_UNKNOW;
+        pr_debug("hmbird config use default HMBIRD_UNKNOW");
         return hmbird_config_type;
 }
 

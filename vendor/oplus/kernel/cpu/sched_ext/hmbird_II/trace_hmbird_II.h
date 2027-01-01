@@ -1,3 +1,4 @@
+struct scx_dispatch_q;
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
  * Copyright (C) 2024 Oplus. All rights reserved.
@@ -199,7 +200,7 @@ TRACE_EVENT(hb_sched_switch,
 #endif /*_TRACE_HMBIRD_II_H */
 
 #undef TRACE_INCLUDE_PATH
-#define TRACE_INCLUDE_PATH /root/.cache/colorarchive/martini-618/r462-fixes/r500_fengchi2/sched_ext/hmbird_II
+#define TRACE_INCLUDE_PATH ./hmbird_II
 
 #undef TRACE_INCLUDE_FILE
 #define TRACE_INCLUDE_FILE trace_hmbird_II

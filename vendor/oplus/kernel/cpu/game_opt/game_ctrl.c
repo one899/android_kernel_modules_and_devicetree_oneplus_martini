@@ -154,4 +154,3 @@ MODULE_SOFTDEP("pre: msm_kgsl");
 MODULE_SOFTDEP("pre: cpu_mpam");
 #endif
 MODULE_LICENSE("GPL v2");
-MODULE_ALIAS("martini_fengchi");

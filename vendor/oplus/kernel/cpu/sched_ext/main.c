@@ -27,8 +27,7 @@ static int __init hmbird_common_init(void)
 		return 0;
 	}
 	if (!(HMBIRD_EXT == get_hmbird_config_type())) {
-		pr_err("hmbird: sched_ext[init] no config dts.\n");
-		return 0;
+		pr_info("hmbird: sched_ext[init] no config dts, forcing HMBIRD_EXT on martini\n");
 	}
 	hmbird_common_lookup_symbols();
 	pre_hmbird_kfunc_register();
@@ -43,10 +42,7 @@ static int __init hmbird_common_init(void)
 
 static void __exit hmbird_common_exit(void)
 {
-	if (!(HMBIRD_EXT == get_hmbird_config_type())) {
-		pr_info("hmbird: sched_ext[exit] no config dts.\n");
-		return;
-	}
+	/* forced HMBIRD_EXT on martini */
 	hmbird_common_sysctl_deinit();
 	hmbird_II_exit();
 	hmbird_CameraScene_exit();

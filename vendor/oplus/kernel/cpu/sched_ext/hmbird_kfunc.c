@@ -8,7 +8,6 @@
 #include <linux/err.h>
 #include <linux/mmu_context.h>
 #include <linux/jiffies.h>
-#include <linux/ktime.h>
 #include "../kernel/sched/sched.h"
 #include <linux/kprobes.h>
 #include "hmbird_CameraScene/hmbird_CameraScene.h"
@@ -27,23 +26,10 @@ extern bool test_task_ux(struct task_struct *task);
 extern unsigned int hmbird_bpf_log_level;
 struct scx_dispatch_q *(*addr_find_user_dsq)(u64 dsq_id);
 LOOKUP_KERNEL_SYMBOL(find_user_dsq);
-void (*addr_scx_bpf_dsq_insert)(struct task_struct *p, u64 dsq_id, u64 slice, u64 enq_flags);
-LOOKUP_KERNEL_SYMBOL(scx_bpf_dsq_insert);
-bool (*addr_scx_bpf_dsq_move_to_local)(u64 dsq_id);
-LOOKUP_KERNEL_SYMBOL(scx_bpf_dsq_move_to_local);
-void (*addr_scx_bpf_cpuperf_set)(s32 cpu, u32 perf);
-LOOKUP_KERNEL_SYMBOL(scx_bpf_cpuperf_set);
-struct rq *(*addr_scx_bpf_locked_rq)(void);
-LOOKUP_KERNEL_SYMBOL(scx_bpf_locked_rq);
 
 static int hmbird_II_lookup_symbols(void)
 {
-	int ret = lookup_find_user_dsq();
-	ret |= lookup_scx_bpf_dsq_insert();
-	ret |= lookup_scx_bpf_dsq_move_to_local();
-	ret |= lookup_scx_bpf_cpuperf_set();
-	ret |= lookup_scx_bpf_locked_rq();
-	return ret;
+	return lookup_find_user_dsq();
 }
 
 __bpf_kfunc_start_defs();
@@ -129,30 +115,18 @@ static inline bool ops_cpu_valid(int cpu)
 
 __bpf_kfunc void hb_bpf_cpuperf_set(int cpu, u32 perf, unsigned int flags)
 {
+	struct rq *rq;
 	if (!ops_cpu_valid(cpu)) {
 		HMBIRD_ERR("Invalid cpu[%d] from scx_bpf_update_freq", cpu);
 		return;
 	}
 
-	if (perf > 1024U)
-		perf = 1024U;
+	rq = cpu_rq(cpu);
+	rq->scx.cpuperf_target = perf;
 
-	/*
-	 * Fast path: when hmbird cpufreq governor is active on target cluster,
-	 * dispatch directly to hmbirdgov_update_freq() with full OPLUS flags,
-	 * bypassing cpufreq_update_util()'s rq_clock(rq) assertion (zero
-	 * WARNING, zero cross-CPU rq->lock deadlock, full boost flags intact).
-	 */
-	if (hmbird_gov_cpuperf_update(cpu, perf, flags))
-		return;
-
-	/*
-	 * Fallback when non-hmbird governor (e.g. schedutil) is active:
-	 * never call scx_bpf_locked_rq() / scx_bpf_cpuperf_set() because
-	 * tp_btf/sched_switch can invoke this outside SCX rq-lock tracking
-	 * and trigger Linux 6.18 scx_error(). Just record cpuperf_target.
-	 */
-	WRITE_ONCE(cpu_rq(cpu)->scx.cpuperf_target, perf);
+	rcu_read_lock_sched_notrace();
+	cpufreq_update_util(rq, flags);
+	rcu_read_unlock_sched_notrace();
 }
 
 __bpf_kfunc int hb_bpf_task_prio_type(struct task_struct *p)
@@ -246,16 +220,6 @@ __bpf_kfunc u64 hb_bpf_task_sched_prop(struct task_struct *p)
 	return hmbird_get_sched_prop(p);
 }
 
-__bpf_kfunc u64 hb_bpf_task_sched_prop_with_scene(struct task_struct *p, u64 scene_prop)
-{
-	u64 prop = hmbird_get_sched_prop(p);
-	u64 scene = prop & HMBIRD_SCHED_PROP_SCENE_MASK;
-
-	if (scene && !(scene & scene_prop))
-		return 0;
-	return prop;
-}
-
 __bpf_kfunc void hb_bpf_sched_prop_update_masked(struct task_struct *p, u64 mask, u64 value)
 {
 	hmbird_sched_prop_update_masked(p, mask, value);
@@ -333,107 +297,18 @@ __bpf_kfunc unsigned long hb_bpf_cfg_freq_policy_get(int cluster_id)
 }
 
 /* export cpumask ops */
-#define HB_BPF_LOCK_MAX_DEPTH 16
-#define HB_BPF_LOCK_TIMEOUT_NS (200ULL * NSEC_PER_MSEC)
-
-struct hb_bpf_lock_entry {
-	raw_spinlock_t *lock;
-	bool acquired;
-};
-
-struct hb_bpf_lock_stack {
-	int depth;
-	unsigned long root_irqflags;
-	struct hb_bpf_lock_entry entries[HB_BPF_LOCK_MAX_DEPTH];
-};
-
-static DEFINE_PER_CPU(struct hb_bpf_lock_stack, hb_bpf_locks);
-static atomic_t hb_bpf_deadlock_logged = ATOMIC_INIT(0);
-
 __bpf_kfunc void hb_bpf_raw_spin_lock_irqsave(raw_spinlock_t *lock, unsigned long *flags)
 {
 	unsigned long irqflags;
-	struct hb_bpf_lock_stack *st;
-	bool acquired = false;
-	int i;
-
 	local_irq_save(irqflags);
-	if (flags)
-		*flags = irqflags;
-
-	st = this_cpu_ptr(&hb_bpf_locks);
-	if (st->depth == 0)
-		st->root_irqflags = irqflags;
-
-	/* Detect immediate same-CPU re-entrant lock deadlock */
-	for (i = 0; i < st->depth; i++) {
-		if (unlikely(st->entries[i].lock == lock)) {
-			if (atomic_inc_return(&hb_bpf_deadlock_logged) <= 5) {
-				pr_err("hmbird_II: REENTRANT LOCK DETECTED cpu=%d lock=%px depth=%d\n",
-				       smp_processor_id(), lock, st->depth);
-				dump_stack();
-			}
-			goto push;
-		}
-	}
-
-	if (likely(raw_spin_trylock(lock))) {
-		acquired = true;
-	} else {
-		u64 start = ktime_get_mono_fast_ns();
-		unsigned int spins = 0;
-
-		while (!raw_spin_trylock(lock)) {
-			cpu_relax();
-			if ((++spins & 0x3f) == 0) {
-				if (ktime_get_mono_fast_ns() - start > HB_BPF_LOCK_TIMEOUT_NS) {
-					if (atomic_inc_return(&hb_bpf_deadlock_logged) <= 5) {
-						pr_err("hmbird_II: DEADLOCK TIMEOUT (>200ms) cpu=%d lock=%px depth=%d\n",
-						       smp_processor_id(), lock, st->depth);
-						dump_stack();
-					}
-					goto push;
-				}
-			}
-		}
-		acquired = true;
-	}
-
-push:
-	if (likely(st->depth < HB_BPF_LOCK_MAX_DEPTH)) {
-		st->entries[st->depth].lock = lock;
-		st->entries[st->depth].acquired = acquired;
-		st->depth++;
-	}
+	raw_spin_lock(lock);
+	*flags = irqflags;
 }
 
 __bpf_kfunc void hb_bpf_raw_spin_unlock_irqrestore(raw_spinlock_t *lock, unsigned long flags)
 {
-	struct hb_bpf_lock_stack *st = this_cpu_ptr(&hb_bpf_locks);
-	bool acquired = false;
-	bool found = false;
-	int i;
-
-	for (i = st->depth - 1; i >= 0; i--) {
-		if (st->entries[i].lock == lock) {
-			acquired = st->entries[i].acquired;
-			for (; i < st->depth - 1; i++)
-				st->entries[i] = st->entries[i + 1];
-			st->depth--;
-			found = true;
-			break;
-		}
-	}
-
-	if (found) {
-		if (likely(acquired))
-			raw_spin_unlock(lock);
-		if (st->depth == 0)
-			local_irq_restore(st->root_irqflags);
-	} else {
-		raw_spin_unlock(lock);
-		local_irq_restore(flags);
-	}
+	raw_spin_unlock(lock);
+	local_irq_restore(flags);
 }
 
 __bpf_kfunc void hb_bpf_resched_curr(struct rq *rq)
@@ -538,20 +413,6 @@ __bpf_kfunc void hb_bpf_disallow_run_rq(struct task_struct *task)
 	hmbird_disallow_run_rq(task);
 }
 
-/* Linux 6.12 -> 6.18 sched_ext compat kfuncs for OP15 libhmbirdm.so */
-__bpf_kfunc void scx_bpf_dispatch(struct task_struct *p, u64 dsq_id, u64 slice, u64 enq_flags)
-{
-	if (likely(addr_scx_bpf_dsq_insert))
-		addr_scx_bpf_dsq_insert(p, dsq_id, slice, enq_flags);
-}
-
-__bpf_kfunc bool scx_bpf_consume(u64 dsq_id)
-{
-	if (likely(addr_scx_bpf_dsq_move_to_local))
-		return addr_scx_bpf_dsq_move_to_local(dsq_id);
-	return false;
-}
-
 __bpf_kfunc_end_defs();
 
 
@@ -583,7 +444,6 @@ BTF_ID_FLAGS(func, hb_bpf_dsq_next_task);
 BTF_ID_FLAGS(func, hb_bpf_dsq_first_task);
 BTF_ID_FLAGS(func, hb_bpf_topology_cluster_id);
 BTF_ID_FLAGS(func, hb_bpf_task_sched_prop);
-BTF_ID_FLAGS(func, hb_bpf_task_sched_prop_with_scene);
 BTF_ID_FLAGS(func, hb_bpf_sched_prop_update_masked);
 BTF_ID_FLAGS(func, hb_bpf_consume_wake_boost);
 BTF_ID_FLAGS(func, hb_bpf_sched_setscheduler);
@@ -617,10 +477,6 @@ BTF_ID_FLAGS(func, hb_bpf_boost_soft_min_freq);
 /* DFX bpf kfunc interface */
 BTF_ID_FLAGS(func, hb_bpf_notify_gpa_exit_hmbird);
 BTF_ID_FLAGS(func, hb_bpf_notify_manager_exit);
-
-/* Linux 6.12 -> 6.18 sched_ext compat kfuncs */
-BTF_ID_FLAGS(func, scx_bpf_dispatch, KF_RCU);
-BTF_ID_FLAGS(func, scx_bpf_consume);
 
 BTF_KFUNCS_END(hmbird_kfunc_ids_any)
 
