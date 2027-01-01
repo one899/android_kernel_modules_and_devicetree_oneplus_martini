@@ -26,6 +26,7 @@
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/power_supply.h>
+#include <linux/thermal.h>
 #include <linux/rpmsg.h>
 #include <linux/slab.h>
 #include <linux/kmod.h>
@@ -70,6 +71,8 @@ struct ulog_resp_msg {
 #define MARTINI_USB_CURR_NOW		3
 #define MARTINI_USB_VOOCPHY_STATUS	12
 #define MARTINI_USB_VOOCPHY_ENABLE	13
+#define MARTINI_USB_OTG_SWITCH		14
+#define MARTINI_USB_OTG_ONLINE		15
 #define MARTINI_USB_FAST_TYPE		22
 #define MARTINI_USB_VOOCPHY_RESET_AGAIN	24
 
@@ -130,14 +133,44 @@ static char *g_ulog_buf;
 static size_t g_ulog_len;
 static struct kobject *chg_v2_kobj;
 static struct power_supply *g_bat_psy;
+static struct power_supply *g_usb_psy;
 static bool g_volt_min_created;
+static bool g_batt_ext_created;
+static bool g_usb_ext_created;
 static int mmi_charging_enable = 1;
 static int cool_down;
+static int otg_switch;
 static struct kobject *chg_common_kobj;
 static struct kobject *chg_class_kobj;
 static struct kobject *chg_virtual_kobj;
 static const struct device_attribute *original_fast_charge_attr;
 static bool chg_common_link_created;
+
+struct martini_shell_tz {
+	const char *name;
+	const char *aux_tz_name;
+	int batt_weight;
+	int aux_weight;
+	int cached_temp;
+	struct thermal_zone_device *tzd;
+};
+
+static struct martini_shell_tz g_shell_tzs[] = {
+	{ "shell_back",  "pm8350b-thermal", 7, 3, 30000, NULL },
+	{ "shell_front", "pm8350c-thermal", 6, 4, 30000, NULL },
+	{ "shell_frame", "pm8350-thermal",  5, 5, 30000, NULL },
+};
+
+static int g_pm8350b_temp_mc = 30000;
+static struct delayed_work g_shell_tz_work;
+static atomic_t g_shell_tz_active = ATOMIC_INIT(0);
+
+static const struct thermal_trip g_shell_trips[] = {
+	{ .temperature = 40000, .hysteresis = 1000, .type = THERMAL_TRIP_PASSIVE },
+	{ .temperature = 44000, .hysteresis = 1000, .type = THERMAL_TRIP_PASSIVE },
+	{ .temperature = 48000, .hysteresis = 1000, .type = THERMAL_TRIP_HOT },
+	{ .temperature = 55000, .hysteresis = 1000, .type = THERMAL_TRIP_CRITICAL },
+};
 
 struct martini_adapter {
 	u8 first;
@@ -361,9 +394,26 @@ put_battery:
 	power_supply_put(psy);
 }
 
+static int chg_v2_adsp_cool_down(int lv)
+{
+	int temp = chg_v2_get_batt_temp();
+
+	if (lv <= 0)
+		return 0;
+	/* On 9RT ADSP VOOCPHY, cool_down=0 is unlimited and cool_down=1 maps to
+	 * ap_curr=10 (1.0A lowest floor). Let ADSP's native temp_range curve
+	 * [0-50-120-160-250-430-520] govern smoothly below 45C, and cap at
+	 * 1.0A (level 1) at >=45C for thermal safety.
+	 */
+	if (temp < 450)
+		return 0;
+	return 1;
+}
+
 static void chg_v2_sync_adsp_voocphy(struct martini_chg_v2 *chg, const char *reason)
 {
 	int temp = chg_v2_get_batt_temp();
+	int adsp_cd = chg_v2_adsp_cool_down(READ_ONCE(cool_down));
 	u32 val = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0;
 	u32 full_para = (4450U << 16) | 300U;
 	int e1, e2, e3, e4;
@@ -374,12 +424,12 @@ static void chg_v2_sync_adsp_voocphy(struct martini_chg_v2 *chg, const char *rea
 	e1 = chg_v2_req_prop(chg, BATTMGR_BAT_PROPERTY_SET,
 			     MARTINI_BATT_SET_MATCH_TEMP, (u32)temp, &val, &r1);
 	e2 = chg_v2_req_prop(chg, BATTMGR_BAT_PROPERTY_SET,
-			     MARTINI_BATT_SET_CURRENT_LEVEL, (u32)cool_down, &val, &r2);
+			     MARTINI_BATT_SET_CURRENT_LEVEL, (u32)adsp_cd, &val, &r2);
 	e3 = chg_v2_req_prop(chg, BATTMGR_USB_PROPERTY_SET,
 			     MARTINI_USB_VOOCPHY_ENABLE, 1, &val, &r3);
 
-	pr_info("martini_chg_v2: sync(%s) temp=%d cool=%d -> qbg(%d/%#x) match(%d/%#x) curr(%d/%#x) en(%d/%#x)\n",
-		reason, temp, cool_down, e4, r4, e1, r1, e2, r2, e3, r3);
+	pr_info("martini_chg_v2: sync(%s) temp=%d cool=%d(adsp=%d) -> qbg(%d/%#x) match(%d/%#x) curr(%d/%#x) en(%d/%#x)\n",
+		reason, temp, READ_ONCE(cool_down), adsp_cd, e4, r4, e1, r1, e2, r2, e3, r3);
 }
 
 static ssize_t voltage_min_show(struct device *dev,
@@ -465,17 +515,122 @@ static int chg_v2_ui_state(unsigned int *protocol, unsigned int *watts)
 	return 0;
 }
 
+/*
+ * Update shell thermal caches from system_freezable_wq where NO thermal zone
+ * lock is held. Calling thermal_zone_get_zone_by_name() inside .get_temp()
+ * acquires thermal_list_lock while holding tz->lock, inverting lock order
+ * against thermal_pm_notify_prepare/complete() (thermal_list_lock -> tz->lock)
+ * and causing a deterministic AB-BA deadlock on PM_SUSPEND_PREPARE.
+ */
+static void martini_shell_tz_refresh_once(void)
+{
+	int bat_t = chg_v2_get_batt_temp() * 100;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(g_shell_tzs); i++) {
+		struct martini_shell_tz *stz = &g_shell_tzs[i];
+		struct thermal_zone_device *aux_tz;
+		int aux_t = 0, val = bat_t;
+
+		if (stz->aux_tz_name) {
+			aux_tz = thermal_zone_get_zone_by_name(stz->aux_tz_name);
+			if (!IS_ERR(aux_tz) &&
+			    thermal_zone_get_temp(aux_tz, &aux_t) == 0) {
+				if (!strcmp(stz->aux_tz_name, "pm8350b-thermal"))
+					WRITE_ONCE(g_pm8350b_temp_mc, aux_t);
+				if ((stz->batt_weight + stz->aux_weight) > 0)
+					val = (bat_t * stz->batt_weight +
+					       aux_t * stz->aux_weight) /
+					      (stz->batt_weight + stz->aux_weight);
+			}
+		}
+		WRITE_ONCE(stz->cached_temp, val);
+	}
+}
+
+static void martini_shell_tz_worker(struct work_struct *work)
+{
+	if (!atomic_read(&g_shell_tz_active))
+		return;
+	martini_shell_tz_refresh_once();
+	if (atomic_read(&g_shell_tz_active))
+		queue_delayed_work(system_freezable_wq, &g_shell_tz_work,
+				   msecs_to_jiffies(2000));
+}
+
+static int martini_shell_get_temp(struct thermal_zone_device *tzd, int *temp)
+{
+	struct martini_shell_tz *stz = thermal_zone_device_priv(tzd);
+
+	*temp = stz ? READ_ONCE(stz->cached_temp) : 30000;
+	return 0;
+}
+
+static const struct thermal_zone_device_ops martini_shell_tz_ops = {
+	.get_temp = martini_shell_get_temp,
+};
+
+static void martini_register_shell_tzs(void)
+{
+	int i;
+
+	martini_shell_tz_refresh_once();
+	for (i = 0; i < ARRAY_SIZE(g_shell_tzs); i++) {
+		struct thermal_zone_device *tzd;
+
+		if (g_shell_tzs[i].tzd)
+			continue;
+		tzd = thermal_zone_device_register_with_trips(
+				g_shell_tzs[i].name,
+				g_shell_trips,
+				ARRAY_SIZE(g_shell_trips),
+				&g_shell_tzs[i],
+				&martini_shell_tz_ops,
+				NULL, 0, 0);
+		if (IS_ERR(tzd)) {
+			pr_err("martini_chg_v2: register thermal zone %s failed: %ld\n",
+			       g_shell_tzs[i].name, PTR_ERR(tzd));
+			continue;
+		}
+		thermal_zone_device_enable(tzd);
+		g_shell_tzs[i].tzd = tzd;
+	}
+	INIT_DELAYED_WORK(&g_shell_tz_work, martini_shell_tz_worker);
+	atomic_set(&g_shell_tz_active, 1);
+	queue_delayed_work(system_freezable_wq, &g_shell_tz_work,
+			   msecs_to_jiffies(2000));
+	pr_info("martini_chg_v2: shell thermal zones (shell_back/front/frame) registered (lock-free cache)\n");
+}
+
+static void martini_unregister_shell_tzs(void)
+{
+	int i;
+
+	atomic_set(&g_shell_tz_active, 0);
+	cancel_delayed_work_sync(&g_shell_tz_work);
+	for (i = 0; i < ARRAY_SIZE(g_shell_tzs); i++) {
+		if (g_shell_tzs[i].tzd) {
+			thermal_zone_device_unregister(g_shell_tzs[i].tzd);
+			g_shell_tzs[i].tzd = NULL;
+		}
+	}
+}
+
 static ssize_t ui_common_show(struct kobject *kobj,
 			     struct kobj_attribute *attr, char *buf)
 {
 	unsigned int protocol, watts;
-	int ret = chg_v2_ui_state(&protocol, &watts);
+	int ret;
 
+	if (!strcmp(attr->attr.name, "device_power"))
+		return sysfs_emit(buf, "65000\n");
+	ret = chg_v2_ui_state(&protocol, &watts);
 	if (ret)
 		return ret;
 	/* Charger AIDL divides ui_power (mW) by 1000 for its wattage result. */
-	return sysfs_emit(buf, "%u\n",
-		!strcmp(attr->attr.name, "protocol_type") ? protocol : watts * 1000);
+	if (!strcmp(attr->attr.name, "protocol_type"))
+		return sysfs_emit(buf, "%u\n", protocol);
+	return sysfs_emit(buf, "%u\n", watts * 1000);
 }
 
 static ssize_t fast_charge_show(struct device *dev,
@@ -489,14 +644,253 @@ static ssize_t fast_charge_show(struct device *dev,
 	return sysfs_emit(buf, "%u\n", protocol != 0);
 }
 
+static ssize_t oplus_batt_ext_show(struct device *dev,
+				   struct device_attribute *attr, char *buf)
+{
+	struct power_supply *psy = g_bat_psy;
+	union power_supply_propval pval;
+	int ret;
+
+	if (!psy)
+		return -ENODEV;
+	if (!strcmp(attr->attr.name, "short_c_hw_feature"))
+		return sysfs_emit(buf, "0\n");
+	if (!strcmp(attr->attr.name, "short_c_hw_status")) {
+		int ok = 1;
+
+		if (power_supply_get_property(psy, POWER_SUPPLY_PROP_PRESENT, &pval) == 0 && !pval.intval)
+			ok = 0;
+		if (power_supply_get_property(psy, POWER_SUPPLY_PROP_HEALTH, &pval) == 0 &&
+		    pval.intval != POWER_SUPPLY_HEALTH_GOOD)
+			ok = 0;
+		return sysfs_emit(buf, "%d\n", ok);
+	}
+	if (!strcmp(attr->attr.name, "short_ic_otp_status")) {
+		int ok = 1;
+
+		if (power_supply_get_property(psy, POWER_SUPPLY_PROP_TEMP, &pval) == 0 &&
+		    pval.intval >= 550)
+			ok = 0;
+		return sysfs_emit(buf, "%d\n", ok);
+	}
+	if (!strcmp(attr->attr.name, "battery_notify_code") ||
+	    !strcmp(attr->attr.name, "notify_code")) {
+		unsigned int code = 0;
+
+		if (power_supply_get_property(psy, POWER_SUPPLY_PROP_TEMP, &pval) == 0) {
+			if (pval.intval >= 550)
+				code |= BIT(3); /* NOTIFY_BAT_OVER_TEMP */
+			else if (pval.intval <= 0)
+				code |= BIT(4); /* NOTIFY_BAT_LOW_TEMP */
+		}
+		if (power_supply_get_property(psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &pval) == 0 &&
+		    pval.intval >= 4550000)
+			code |= BIT(5); /* NOTIFY_BAT_OVER_VOL */
+		return sysfs_emit(buf, "%u\n", code);
+	}
+	if (!strcmp(attr->attr.name, "battery_rm") ||
+	    !strcmp(attr->attr.name, "batt_rm")) {
+		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CHARGE_COUNTER, &pval);
+		if (ret)
+			return ret;
+		return sysfs_emit(buf, "%d\n", pval.intval / 1000);
+	}
+	if (!strcmp(attr->attr.name, "battery_ui_cc")) {
+		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CYCLE_COUNT, &pval);
+		if (ret)
+			return ret;
+		return sysfs_emit(buf, "%d\n", pval.intval);
+	}
+	if (!strcmp(attr->attr.name, "chip_soc")) {
+		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CAPACITY, &pval);
+		if (ret)
+			return ret;
+		return sysfs_emit(buf, "%d\n", pval.intval);
+	}
+	if (!strcmp(attr->attr.name, "gauge_vbat")) {
+		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &pval);
+		if (ret)
+			return ret;
+		return sysfs_emit(buf, "%d\n", pval.intval / 1000);
+	}
+	if (!strcmp(attr->attr.name, "time_to_full_now")) {
+		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_TIME_TO_FULL_AVG, &pval);
+		if (ret)
+			return sysfs_emit(buf, "0\n");
+		return sysfs_emit(buf, "%d\n", pval.intval);
+	}
+	if (!strcmp(attr->attr.name, "cool_down"))
+		return sysfs_emit(buf, "%d\n", READ_ONCE(cool_down));
+	if (!strcmp(attr->attr.name, "mmi_charging_enable"))
+		return sysfs_emit(buf, "%d\n", READ_ONCE(mmi_charging_enable));
+	return -EINVAL;
+}
+
+static ssize_t oplus_batt_ext_store(struct device *dev,
+				    struct device_attribute *attr,
+				    const char *buf, size_t count)
+{
+	u32 val = 0, res = 0;
+	int v;
+
+	if (kstrtoint(buf, 10, &v))
+		return -EINVAL;
+	if (!strcmp(attr->attr.name, "cool_down")) {
+		int adsp_cd = chg_v2_adsp_cool_down(v);
+
+		WRITE_ONCE(cool_down, v);
+		if (g_chg)
+			chg_v2_req_prop(g_chg, BATTMGR_BAT_PROPERTY_SET,
+					MARTINI_BATT_SET_CURRENT_LEVEL, (u32)adsp_cd, &val, &res);
+		return count;
+	}
+	if (!strcmp(attr->attr.name, "mmi_charging_enable")) {
+		WRITE_ONCE(mmi_charging_enable, !!v);
+		if (g_chg)
+			chg_v2_req_prop(g_chg, BATTMGR_BAT_PROPERTY_SET,
+					MARTINI_BATT_CHG_EN, !!v, &val, &res);
+		return count;
+	}
+	return -EINVAL;
+}
+
+static ssize_t oplus_usb_ext_show(struct device *dev,
+				  struct device_attribute *attr, char *buf)
+{
+	struct power_supply *psy = g_usb_psy;
+	union power_supply_propval pval;
+	int ret;
+
+	if (!strcmp(attr->attr.name, "usb_status")) {
+		if (READ_ONCE(g_pm8350b_temp_mc) >= 70000)
+			return sysfs_emit(buf, "1\n");
+		return sysfs_emit(buf, "0\n");
+	}
+	if (!strcmp(attr->attr.name, "otg_online")) {
+		u32 oval = 0, ores = 0;
+
+		if (g_chg && chg_v2_req_prop(g_chg, BATTMGR_USB_PROPERTY_GET,
+					     MARTINI_USB_OTG_ONLINE, 0, &oval, &ores) == 0 &&
+		    ores == 0)
+			return sysfs_emit(buf, "%u\n", !!oval);
+		return sysfs_emit(buf, "0\n");
+	}
+	if (!strcmp(attr->attr.name, "otg_switch"))
+		return sysfs_emit(buf, "%d\n", READ_ONCE(otg_switch));
+	if (!strcmp(attr->attr.name, "input_current_now")) {
+		if (!psy)
+			return -ENODEV;
+		ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_CURRENT_NOW, &pval);
+		if (ret)
+			return ret;
+		return sysfs_emit(buf, "%d\n", pval.intval / 1000);
+	}
+	return -EINVAL;
+}
+
+static ssize_t oplus_usb_ext_store(struct device *dev,
+				   struct device_attribute *attr,
+				   const char *buf, size_t count)
+{
+	u32 val = 0, res = 0;
+	int v, ret;
+
+	if (kstrtoint(buf, 10, &v))
+		return -EINVAL;
+	if (!strcmp(attr->attr.name, "otg_switch")) {
+		WRITE_ONCE(otg_switch, !!v);
+		if (g_chg) {
+			ret = chg_v2_req_prop(g_chg, BATTMGR_USB_PROPERTY_SET,
+					      MARTINI_USB_OTG_SWITCH, !!v, &val, &res);
+			pr_info("martini_chg_v2: otg_switch=%d USB_SET(%d) ret=%d res=%#x\n",
+				!!v, MARTINI_USB_OTG_SWITCH, ret, res);
+		}
+		return count;
+	}
+	return -EINVAL;
+}
+
 static DEVICE_ATTR_RO(fast_charge);
+static struct device_attribute dev_attr_short_c_hw_status =
+	__ATTR(short_c_hw_status, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_short_c_hw_feature =
+	__ATTR(short_c_hw_feature, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_short_ic_otp_status =
+	__ATTR(short_ic_otp_status, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_battery_notify_code =
+	__ATTR(battery_notify_code, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_notify_code =
+	__ATTR(notify_code, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_battery_rm =
+	__ATTR(battery_rm, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_batt_rm =
+	__ATTR(batt_rm, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_battery_ui_cc =
+	__ATTR(battery_ui_cc, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_chip_soc =
+	__ATTR(chip_soc, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_gauge_vbat =
+	__ATTR(gauge_vbat, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_time_to_full_now =
+	__ATTR(time_to_full_now, 0444, oplus_batt_ext_show, NULL);
+static struct device_attribute dev_attr_batt_cool_down =
+	__ATTR(cool_down, 0644, oplus_batt_ext_show, oplus_batt_ext_store);
+static struct device_attribute dev_attr_batt_mmi_charging_enable =
+	__ATTR(mmi_charging_enable, 0644, oplus_batt_ext_show, oplus_batt_ext_store);
+
+static struct attribute *oplus_batt_ext_attrs[] = {
+	&dev_attr_short_c_hw_status.attr,
+	&dev_attr_short_c_hw_feature.attr,
+	&dev_attr_short_ic_otp_status.attr,
+	&dev_attr_battery_notify_code.attr,
+	&dev_attr_notify_code.attr,
+	&dev_attr_battery_rm.attr,
+	&dev_attr_batt_rm.attr,
+	&dev_attr_battery_ui_cc.attr,
+	&dev_attr_chip_soc.attr,
+	&dev_attr_gauge_vbat.attr,
+	&dev_attr_time_to_full_now.attr,
+	&dev_attr_batt_cool_down.attr,
+	&dev_attr_batt_mmi_charging_enable.attr,
+	NULL,
+};
+static const struct attribute_group oplus_batt_ext_group = {
+	.attrs = oplus_batt_ext_attrs,
+};
+
+static struct device_attribute dev_attr_usb_status =
+	__ATTR(usb_status, 0444, oplus_usb_ext_show, NULL);
+static struct device_attribute dev_attr_usb_input_current_now =
+	__ATTR(input_current_now, 0444, oplus_usb_ext_show, NULL);
+static struct device_attribute dev_attr_usb_otg_online =
+	__ATTR(otg_online, 0444, oplus_usb_ext_show, NULL);
+static struct device_attribute dev_attr_usb_otg_switch =
+	__ATTR(otg_switch, 0644, oplus_usb_ext_show, oplus_usb_ext_store);
+
+static struct attribute *oplus_usb_ext_attrs[] = {
+	&dev_attr_usb_status.attr,
+	&dev_attr_usb_input_current_now.attr,
+	&dev_attr_usb_otg_online.attr,
+	&dev_attr_usb_otg_switch.attr,
+	NULL,
+};
+static const struct attribute_group oplus_usb_ext_group = {
+	.attrs = oplus_usb_ext_attrs,
+};
+
 static struct kobj_attribute attr_protocol_type =
 	__ATTR(protocol_type, 0444, ui_common_show, NULL);
 static struct kobj_attribute attr_ui_power =
 	__ATTR(ui_power, 0444, ui_common_show, NULL);
+static struct kobj_attribute attr_device_power =
+	__ATTR(device_power, 0444, ui_common_show, NULL);
+static struct kobj_attribute attr_adapter_power =
+	__ATTR(adapter_power, 0444, ui_common_show, NULL);
 static struct attribute *chg_common_attrs[] = {
 	&attr_protocol_type.attr,
 	&attr_ui_power.attr,
+	&attr_device_power.attr,
+	&attr_adapter_power.attr,
 	NULL,
 };
 static const struct attribute_group chg_common_group = {
@@ -618,18 +1012,46 @@ static void chg_v2_attach_battery_attrs(void)
 	if (device_create_file(&g_bat_psy->dev, &dev_attr_voltage_min) == 0) {
 		g_volt_min_created = true;
 		pr_info("martini_chg_v2: attached /sys/class/power_supply/battery/voltage_min\n");
+		if (sysfs_create_group(&g_bat_psy->dev.kobj, &oplus_batt_ext_group) == 0) {
+			g_batt_ext_created = true;
+			pr_info("martini_chg_v2: attached Oplus battery extended sysfs ABI\n");
+		}
 		if (chg_v2_attach_ui_attrs())
 			pr_err("martini_chg_v2: could not attach ColorOS charging UI ABI\n");
 	} else {
 		power_supply_put(g_bat_psy);
 		g_bat_psy = NULL;
 	}
+	if (!g_usb_ext_created) {
+		g_usb_psy = power_supply_get_by_name("usb");
+		if (g_usb_psy) {
+			if (sysfs_create_group(&g_usb_psy->dev.kobj, &oplus_usb_ext_group) == 0) {
+				g_usb_ext_created = true;
+				pr_info("martini_chg_v2: attached Oplus usb extended sysfs ABI\n");
+			} else {
+				power_supply_put(g_usb_psy);
+				g_usb_psy = NULL;
+			}
+		}
+	}
 }
 
 static void chg_v2_detach_battery_attrs(void)
 {
+	if (g_usb_psy) {
+		if (g_usb_ext_created) {
+			sysfs_remove_group(&g_usb_psy->dev.kobj, &oplus_usb_ext_group);
+			g_usb_ext_created = false;
+		}
+		power_supply_put(g_usb_psy);
+		g_usb_psy = NULL;
+	}
 	if (g_bat_psy) {
 		chg_v2_detach_ui_attrs();
+		if (g_batt_ext_created) {
+			sysfs_remove_group(&g_bat_psy->dev.kobj, &oplus_batt_ext_group);
+			g_batt_ext_created = false;
+		}
 		if (g_volt_min_created) {
 			device_remove_file(&g_bat_psy->dev, &dev_attr_voltage_min);
 			g_volt_min_created = false;
@@ -681,8 +1103,39 @@ static int chg_v2_set_hsphy_highz(bool highz)
 	int ret = 0;
 
 	mutex_lock(&hsphy_lock);
-	if (highz == g_hsphy_highz)
+	if (highz && g_hsphy_highz)
 		goto unlock;
+	if (!highz && !g_hsphy_highz) {
+		/* Even if we already released High-Z, ADSP or PHY reset can
+		 * leave DATAPATH_OVRD_EN / OPMODE_NONDRIVING / SUSPEND_N_SEL
+		 * latched on 0x088e3000, blocking PC USB enumeration. Clear
+		 * them in-place when stuck without touching phy_exit().
+		 */
+		base = ioremap(HSPHY_BASE_ADDR, 0x100);
+		if (base) {
+			c0 = readl(base + HSPHY_UTMI_CTRL0);
+			ctrl2 = readl(base + HSPHY_CTRL2);
+			cfg0 = readl(base + HSPHY_CFG0);
+			if ((cfg0 & HSPHY_DATAPATH_OVRD_EN) ||
+			    (c0 & HSPHY_OPMODE_NONDRIVING) ||
+			    (ctrl2 & HSPHY_USB2_SUSPEND_N_SEL)) {
+				ncfg0 = cfg0 & ~HSPHY_DATAPATH_OVRD_EN;
+				writel(ncfg0, base + HSPHY_CFG0);
+				nc0 = c0 & ~HSPHY_OPMODE_MASK;
+				writel(nc0, base + HSPHY_UTMI_CTRL0);
+				nctrl2 = (ctrl2 & ~HSPHY_USB2_SUSPEND_N_SEL) |
+					 HSPHY_USB2_SUSPEND_N;
+				writel(nctrl2, base + HSPHY_CTRL2);
+				mb();
+				pr_info("martini_chg_v2: hsphy_unstick: c0=%#x->%#x ctrl2=%#x->%#x cfg0=%#x->%#x\n",
+					c0, readl(base + HSPHY_UTMI_CTRL0),
+					ctrl2, readl(base + HSPHY_CTRL2),
+					cfg0, readl(base + HSPHY_CFG0));
+			}
+			iounmap(base);
+		}
+		goto unlock;
+	}
 	if (highz) {
 		/* Hold the PHY's rails and clocks across the charger handshake.
 		 * DWC3 releases its reference when the cable has no USB data role.
@@ -743,13 +1196,15 @@ static int chg_v2_set_hsphy_highz(bool highz)
 		mb();
 		g_hsphy_highz = true;
 	} else {
-		ncfg0 = (cfg0 & ~HSPHY_DATAPATH_OVRD_EN) |
-			(saved_hsphy_cfg0 & HSPHY_DATAPATH_OVRD_EN);
+		/* Clear override/non-driving bits while preserving active-low
+		 * HSPHY_USB2_SUSPEND_N=1 (ctrl2=0x06060606 cold-boot state) so
+		 * USB2 HS-PHY is not left suspended for 30s on PC reconnect.
+		 */
+		ncfg0 = cfg0 & ~HSPHY_DATAPATH_OVRD_EN;
 		writel(ncfg0, base + HSPHY_CFG0);
-		nc0 = (c0 & ~HSPHY_OPMODE_MASK) | (saved_hsphy_c0 & HSPHY_OPMODE_MASK);
+		nc0 = c0 & ~HSPHY_OPMODE_MASK;
 		writel(nc0, base + HSPHY_UTMI_CTRL0);
-		nctrl2 = (ctrl2 & ~(HSPHY_USB2_SUSPEND_N_SEL | HSPHY_USB2_SUSPEND_N)) |
-			(saved_hsphy_ctrl2 & (HSPHY_USB2_SUSPEND_N_SEL | HSPHY_USB2_SUSPEND_N));
+		nctrl2 = (ctrl2 & ~HSPHY_USB2_SUSPEND_N_SEL) | HSPHY_USB2_SUSPEND_N;
 		writel(nctrl2, base + HSPHY_CTRL2);
 		mb();
 		g_hsphy_highz = false;
@@ -812,13 +1267,26 @@ static void chg_v2_cable_worker(struct work_struct *work)
 	u32 online, res;
 	int ret;
 
+	enum power_supply_type prev_type, cur_type;
+
+	if (!g_volt_min_created || !g_usb_ext_created)
+		chg_v2_attach_battery_attrs();
 	ret = chg_v2_req_prop(chg, BATTMGR_USB_PROPERTY_GET,
 			      MARTINI_USB_ONLINE, 0, &online, &res);
 	if (ret)
 		return;
+	prev_type = chg->usb_psy ? READ_ONCE(chg->usb_psy->desc->type) : POWER_SUPPLY_TYPE_USB;
 	chg_v2_update_usb_type(chg);
-	if (chg->online == !!online)
+	cur_type = chg->usb_psy ? READ_ONCE(chg->usb_psy->desc->type) : POWER_SUPPLY_TYPE_USB;
+	if (chg->online == !!online) {
+		if (online && cur_type == POWER_SUPPLY_TYPE_USB_DCP &&
+		    prev_type != POWER_SUPPLY_TYPE_USB_DCP)
+			chg_v2_sync_adsp_voocphy(chg, "dcp_detected");
+		else if (online && !chg->pd_svooc_detected &&
+			 cur_type == POWER_SUPPLY_TYPE_USB)
+			chg_v2_set_hsphy_highz(false);
 		return;
+	}
 	chg->online = !!online;
 	pr_info("martini_chg_v2: cable online=%d\n", chg->online);
 	if (!online) {
@@ -829,7 +1297,19 @@ static void chg_v2_cable_worker(struct work_struct *work)
 		chg->last_fast_type = 0;
 		chg_v2_set_hsphy_highz(false);
 	} else {
-		chg_v2_sync_adsp_voocphy(chg, "cable_insert");
+		enum power_supply_type cur_type = chg->usb_psy ?
+			READ_ONCE(chg->usb_psy->desc->type) : POWER_SUPPLY_TYPE_USB;
+
+		if (cur_type == POWER_SUPPLY_TYPE_USB_DCP) {
+			chg_v2_sync_adsp_voocphy(chg, "cable_insert_dcp");
+		} else {
+			/* PC USB (SDP/CDP) or pre-BC1.2 plug-in: do NOT enable
+			 * ADSP VOOCPHY (which latches HS-PHY High-Z and kills
+			 * D+/D- PC enumeration). Unstick HS-PHY immediately so
+			 * PC connects in <200ms. PD-SVOOC enables via event 0x55.
+			 */
+			chg_v2_set_hsphy_highz(false);
+		}
 	}
 }
 
@@ -861,10 +1341,13 @@ static void chg_v2_pd_svooc_fallback_worker(struct work_struct *work)
 		online, vbus, vst, ftype);
 
 	if (online && (vst & 0xff) == 0 && ftype == 0) {
+		/* Non-VOOC PD charger: release HS-PHY High-Z and unlock 9V PD */
+		chg->pd_svooc_detected = false;
+		chg_v2_set_hsphy_highz(false);
 		ret = chg_v2_req_prop(chg, BATTMGR_BAT_PROPERTY_SET,
-				      MARTINI_BATT_SET_PDO, 5000, &val, &res);
-		pr_info("martini_chg_v2: fallback set_pdo_5v ret=%d res=%#x\n", ret, res);
-		chg_v2_sync_adsp_voocphy(chg, "0x55_fallback");
+				      MARTINI_BATT_SET_PDO, 9000, &val, &res);
+		pr_info("martini_chg_v2: non-VOOC PD fallback: released highz, set_pdo_9v ret=%d res=%#x\n",
+			ret, res);
 	}
 }
 
@@ -901,7 +1384,8 @@ static void chg_v2_vooc_status_worker(struct work_struct *work)
 		chg_v2_req_prop(chg, BATTMGR_BAT_PROPERTY_SET,
 				MARTINI_BATT_SET_MATCH_TEMP, (u32)temp, &val, &res);
 		chg_v2_req_prop(chg, BATTMGR_BAT_PROPERTY_SET,
-				MARTINI_BATT_SET_CURRENT_LEVEL, (u32)cool_down, &val, &res);
+				MARTINI_BATT_SET_CURRENT_LEVEL,
+				(u32)chg_v2_adsp_cool_down(READ_ONCE(cool_down)), &val, &res);
 	} else if (st_code == 0 && vbus < 1000000 && chg->pd_svooc_detected) {
 		chg->pd_svooc_detected = false;
 		chg_v2_set_hsphy_highz(false);
@@ -1067,10 +1551,11 @@ static ssize_t cool_down_store(struct kobject *kobj,
 
 	if (kstrtoint(buf, 10, &lv))
 		return -EINVAL;
-	cool_down = lv;
+	WRITE_ONCE(cool_down, lv);
 	if (g_chg)
 		chg_v2_req_prop(g_chg, BATTMGR_BAT_PROPERTY_SET,
-				MARTINI_BATT_SET_CURRENT_LEVEL, (u32)cool_down, &val, &res);
+				MARTINI_BATT_SET_CURRENT_LEVEL,
+				(u32)chg_v2_adsp_cool_down(lv), &val, &res);
 	return count;
 }
 
@@ -1265,7 +1750,8 @@ static int martini_chg_v2_probe(struct platform_device *pdev)
 
 	chg->dev = &pdev->dev;
 	chg->online = -1;
-	chg->wq = alloc_ordered_workqueue("martini_chg_v2", WQ_MEM_RECLAIM);
+	chg->wq = alloc_ordered_workqueue("martini_chg_v2",
+					  WQ_FREEZABLE | WQ_MEM_RECLAIM);
 	if (!chg->wq)
 		return -ENOMEM;
 	mutex_init(&chg->lock);
@@ -1386,8 +1872,9 @@ static int __init martini_chg_v2_init(void)
 	g_ulog_buf = kzalloc(MAX_ULOG_SIZE, GFP_KERNEL);
 	init_completion(&g_ulog_done);
 	register_rpmsg_driver(&ulog_rpmsg_driver);
+	martini_register_shell_tzs();
 
-	pr_info("martini_chg_v2: loaded (65W SuperVOOC ADSP VOOCPHY driver)\n");
+	pr_info("martini_chg_v2: loaded (65W SuperVOOC ADSP VOOCPHY + shell thermal driver)\n");
 	return 0;
 
 err_sysfs:
@@ -1399,6 +1886,7 @@ err_sysfs:
 
 static void __exit martini_chg_v2_exit(void)
 {
+	martini_unregister_shell_tzs();
 	chg_v2_detach_battery_attrs();
 	unregister_rpmsg_driver(&ulog_rpmsg_driver);
 	kfree(g_ulog_buf);
